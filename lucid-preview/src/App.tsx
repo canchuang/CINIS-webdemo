@@ -7,6 +7,7 @@ import {
 import { localRuleProvider, mismatchWarning, explainFor } from './classification';
 import { loadCloudConfig, callCloud, callDecisionOptions, partsToFragments, emptyCloudConfig, CloudError, type CloudConfig, type CloudResult } from './cloud';
 import { MAX_ORIGINAL_UTF16, utf16Length, mergeDecisionOptions, selectedDecisionText } from './decision-core.mjs';
+import { STATUS_ICONS } from './status-icons';
 
 type ThemeMode = 'system' | 'light' | 'dark';
 type VoiceState = 'recording' | 'transcribing' | 'complete' | 'permission' | 'error' | 'unsupported';
@@ -71,7 +72,8 @@ function Icon({ name, size = 20, stroke = 'currentColor' }: { name: IconName; si
   return <svg {...a}>{p[name]}</svg>;
 }
 
-function StatusBar() { return <div className="statusbar"><span>9:41</span><div className="status-icons"><span className="signal">▂▄▆</span><span className="wifi">⌁</span><span className="battery"><i /></span></div></div>; }
+function StatusGlyph({ name, size }: { name: keyof typeof STATUS_ICONS; size: number }) { const icon = STATUS_ICONS[name]; return <svg width={size} height={size} viewBox={icon.viewBox} fill="currentColor" aria-hidden="true" focusable="false"><path d={icon.path} /></svg>; }
+function StatusBar() { return <div className="statusbar"><span>9:41</span><div className="status-icons" aria-hidden="true"><StatusGlyph name="cell" size={16} /><StatusGlyph name="wifi" size={16} /><StatusGlyph name="battery" size={17} /></div></div>; }
 
 function BottomNav({ active, onNav }: { active: Screen; onNav: (s: Screen) => void }) {
   const tabs = [{ key: 'home' as Screen, label: '当下', icon: 'dot' as IconName }, { key: 'review' as Screen, label: '回看', icon: 'clock' as IconName }, { key: 'account' as Screen, label: '账户', icon: 'user' as IconName }];
