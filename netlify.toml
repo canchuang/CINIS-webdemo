@@ -1,6 +1,7 @@
-[build]
+﻿[build]
   base = "experiments/art-direction/direction-b-modern-editorial"
   publish = "."
 
 [functions]
-  directory = "netlify/functions"
+  directory = "../../../netlify/functions"
+
