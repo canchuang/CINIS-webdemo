@@ -98,6 +98,28 @@ p, h1, h2, h3, .draft-card p, .record-card p, .sentence-card p, .summary-desc, .
 .home-hero.centered p { margin: 0 auto; }
 .home-mark { width: 46px; height: 46px; margin: 0 auto 20px; border-radius: 15px; display: grid; place-items: center; color: var(--pine); background: var(--mint); opacity: .62; }
 .all-drafts-link { align-self: flex-start; padding-left: 2px; }
+.example-link { display: block; margin: 14px auto 0; }
+.input-net-note { margin: 8px 0 4px; text-align: center; font-size: 10px; color: var(--muted); }
+.input-more-actions { display: flex; justify-content: center; gap: 16px; margin-top: 2px; }
+.decision-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 18px 0 12px; }
+.decision-head small { flex: 0 0 auto; font-size: 10px; color: var(--muted); }
+.decision-loading { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; padding: 14px 0; }
+.decision-empty { padding: 18px; border: 1px dashed var(--line); border-radius: 16px; text-align: center; }
+.decision-empty p { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.decision-card-list { display: flex; flex-direction: column; gap: 10px; }
+.decision-card { border: 1px solid var(--line); background: var(--card); border-radius: 16px; padding: 12px; }
+.decision-card.selected { border-color: var(--pine); background: var(--mint); }
+.decision-choice { display: flex; width: 100%; gap: 10px; align-items: flex-start; border: 0; background: transparent; text-align: left; color: var(--ink); }
+.decision-choice > span:last-child { display: flex; flex-direction: column; gap: 4px; }
+.decision-choice strong { font-size: 14px; line-height: 1.5; }
+.decision-choice small { font-size: 10px; color: var(--muted); }
+.decision-radio { color: var(--pine); font-size: 18px; line-height: 1.2; }
+.decision-card-actions { display: flex; justify-content: flex-end; }
+.decision-edit { margin-top: 8px; }
+.decision-edit textarea, .decision-manual textarea { width: 100%; min-height: 70px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 9px; color: var(--ink); font: inherit; font-size: 13px; line-height: 1.5; resize: vertical; }
+.add-option { display: flex; align-items: center; gap: 5px; margin: 12px 0; }
+.decision-note { margin-top: 10px; }
+.decision-summary-card { margin-top: 12px; }
 .home-actions { display: flex; gap: 10px; }
 .home-actions.stacked { flex-direction: column; }
 .soft-action { background: var(--mint); color: var(--mint-ink); border: 1px solid transparent; flex: 1; }

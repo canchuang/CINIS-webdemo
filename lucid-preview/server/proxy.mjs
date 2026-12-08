@@ -81,6 +81,31 @@ export function createProxyServer(env = process.env) {
     const url = new URL(req.url || '/', 'http://local');
     if (url.pathname === '/health') return sendJson(res, 200, { status: 'ok', configured: proxyConfig(env).configured });
     if (url.pathname === '/api/lucid/config') return sendJson(res, 200, proxyConfig(env));
+    if (url.pathname === '/api/lucid/decision-options') {
+      if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' });
+      const config = proxyConfig(env);
+      if (!config.configured) return sendJson(res, 503, { error: 'not_configured' });
+      let body;
+      try { body = await readBody(req); } catch (error) { return sendJson(res, error.status || 400, { error: error.status === 413 ? 'input_too_large' : 'invalid_request' }); }
+      let parsed;
+      try { parsed = JSON.parse(body); } catch { return sendJson(res, 400, { error: 'invalid_json' }); }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).some(k => !['requestID', 'original'].includes(k))) return sendJson(res, 400, { error: 'invalid_request' });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 30000);
+      try {
+        const upstream = await fetch(backendBase(env) + '/v1/decision-options', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.LUCID_ACCESS_TOKEN }, body: JSON.stringify(parsed), signal: controller.signal, redirect: 'error' });
+        const text = await upstream.text();
+        if (upstream.status >= 400) {
+          let code = safeStatusError(upstream.status);
+          try { const parsedError = JSON.parse(text); if (parsedError && typeof parsedError.error === 'string' && ALLOWED_ERRORS.has(parsedError.error)) code = parsedError.error; } catch { /* fixed fallback */ }
+          return sendJson(res, upstream.status, { error: code });
+        }
+        res.writeHead(upstream.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+        res.end(text);
+      } catch { sendJson(res, 504, { error: 'proxy_timeout' }); }
+      finally { clearTimeout(timer); }
+      return;
+    }
     if (url.pathname === '/api/lucid/clarifications') {
       if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' });
       const config = proxyConfig(env);

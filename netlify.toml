@@ -1,3 +1,12 @@
 [build]
   base = "experiments/art-direction/direction-b-modern-editorial"
   publish = "."
+
+[functions]
+  directory = "netlify/functions"
+
+[[redirects]]
+  from = "/api/lucid/*"
+  to = "/.netlify/functions/lucid-proxy"
+  status = 200
+  force = true

@@ -1,4 +1,4 @@
-export type Screen = 'home' | 'input' | 'classify' | 'clarify' | 'basis' | 'settle' | 'cloudReview' | 'summary' | 'review' | 'account' | 'plus';
+export type Screen = 'home' | 'input' | 'need' | 'classify' | 'clarify' | 'basis' | 'settle' | 'cloudReview' | 'decision' | 'summary' | 'review' | 'account' | 'plus';
 export type TypeKey = 'fact' | 'feeling' | 'guess' | 'action';
 export type SummaryKind = 'action' | 'late' | 'letgo';
 export type Step = 'input' | 'classify' | 'clarify' | 'basis' | 'settle' | 'cloudReview' | 'summary';
@@ -42,6 +42,12 @@ export interface Result {
   summary?: string;
 }
 
+export interface DecisionRecord {
+  options: { text: string; source: 'original' | 'ai' | 'manual'; quote?: string }[];
+  selected: string;
+  sourceLabel: string;
+}
+
 export interface LucidRecord {
   id: string;
   createdAt: number;
@@ -68,6 +74,7 @@ export interface LucidRecord {
   cloudRequestID?: string;
   cloudRoundID?: string;
   suggestedAction?: string;
+  decision?: DecisionRecord;
 }
 
 export const STORAGE_KEY = 'lucid-records-v3';
@@ -109,6 +116,7 @@ export function createRecord(text = '', id = uid()): LucidRecord {
     cloudRequestID: '',
     cloudRoundID: '',
     suggestedAction: '',
+    decision: undefined,
   };
 }
 
@@ -159,6 +167,7 @@ export function normalizeRecord(raw: Partial<LucidRecord>): LucidRecord {
     cloudRequestID: raw.cloudRequestID || '',
     cloudRoundID: raw.cloudRoundID || '',
     suggestedAction: raw.suggestedAction || '',
+    decision: raw.decision || undefined,
   };
 }
 
@@ -201,6 +210,8 @@ export function searchableText(record: LucidRecord) {
     record.result.interpretation,
     record.result.unknown,
     record.result.feeling,
+    record.decision?.selected || '',
+    record.decision?.options.map(o => o.text).join(' ') || '',
   ].join(' ');
 }
 

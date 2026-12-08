@@ -3,12 +3,36 @@ import { validateCloudResponse, partsToFragments as mapParts } from './cloud-cor
 
 export interface CloudConfig {
   endpoint: string;
+  decisionEndpoint: string;
   service: string;
   model: string;
   backendAddress: string;
   configured: boolean;
   reason?: string;
 }
+
+export interface DecisionOption {
+  text: string;
+  source: 'original' | 'ai';
+  quote: string;
+}
+
+export interface DecisionEnvelope {
+  requestID: string;
+  provider: string;
+  model: string;
+  options: DecisionOption[];
+}
+
+export const emptyCloudConfig = (): CloudConfig => ({
+  endpoint: '/api/lucid/clarifications',
+  decisionEndpoint: '/api/lucid/decision-options',
+  service: '未配置',
+  model: '未配置',
+  backendAddress: '',
+  configured: false,
+  reason: 'local_proxy_not_configured',
+});
 
 export interface CloudResult {
   requestID: string;
@@ -25,15 +49,6 @@ export interface CloudResult {
   };
 }
 
-export const emptyCloudConfig = (): CloudConfig => ({
-  endpoint: '/api/lucid/clarifications',
-  service: '未配置',
-  model: '未配置',
-  backendAddress: '',
-  configured: false,
-  reason: 'local_proxy_not_configured',
-});
-
 export async function loadCloudConfig(signal?: AbortSignal): Promise<CloudConfig> {
   try {
     const res = await fetch('/api/lucid/config', { signal, headers: { accept: 'application/json' } });
@@ -41,6 +56,7 @@ export async function loadCloudConfig(signal?: AbortSignal): Promise<CloudConfig
     const data = await res.json();
     return {
       endpoint: '/api/lucid/clarifications',
+      decisionEndpoint: '/api/lucid/decision-options',
       service: String(data.service || '未配置'),
       model: String(data.model || '未配置'),
       backendAddress: String(data.backendAddress || ''),
@@ -60,6 +76,50 @@ export class CloudError extends Error {
 
 export function partsToFragments(result: CloudResult, original: string, reply = ''): Fragment[] {
   return mapParts(original, reply, result.result.parts) as Fragment[];
+}
+
+export async function callDecisionOptions(original: string, config: CloudConfig, requestID: string, signal?: AbortSignal): Promise<DecisionEnvelope> {
+  if (!config.configured) throw new CloudError(0, 'not_configured');
+  const response = await fetch(config.decisionEndpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ requestID, original }),
+    signal,
+  });
+  if (!response.ok) {
+    let code = 'cloud_error';
+    try { const body = await response.json(); code = String(body.error || code); } catch { /* no body */ }
+    throw new CloudError(response.status, code);
+  }
+  const body = await response.json();
+  if (!body || body.requestID !== requestID || !Array.isArray(body.options) || body.options.length < 2 || body.options.length > 3) throw new CloudError(502, 'invalid_result');
+  const seen = new Set<string>();
+  for (const item of body.options) {
+    const text = typeof item?.text === 'string' ? item.text.trim() : '';
+    const quote = typeof item?.quote === 'string' ? item.quote.trim() : '';
+    if (!text || text.length > 120 || seen.has(text)) throw new CloudError(502, 'invalid_result');
+    seen.add(text);
+    if (item.source === 'original') { if (!quote || !original.includes(quote)) throw new CloudError(502, 'invalid_result'); }
+    else if (item.source === 'ai') { if (quote !== '') throw new CloudError(502, 'invalid_result'); }
+    else throw new CloudError(502, 'invalid_result');
+  }
+  return body as DecisionEnvelope;
+}
+
+export function syntheticDecisionOptions(original: string): DecisionOption[] {
+  const text = original.trim();
+  const pair = text.match(/要不要(.+?)(?:[，。！？?]|$)/) || text.match(/是不是要(.+?)(?:[，。！？?]|$)/);
+  if (pair?.[1]) {
+    const subject = pair[1].trim();
+    return [
+      { text: `去做：${subject}`, source: 'ai', quote: '' },
+      { text: `先不做：${subject}`, source: 'ai', quote: '' },
+    ];
+  }
+  return [
+    { text: '先按现在的方向继续，边做边看', source: 'ai', quote: '' },
+    { text: '先停一下，补一个关键信息再决定', source: 'ai', quote: '' },
+  ];
 }
 
 export async function callCloud(input: {
