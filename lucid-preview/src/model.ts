@@ -43,8 +43,9 @@ export interface Result {
 }
 
 export interface DecisionRecord {
-  options: { text: string; source: 'original' | 'ai' | 'manual'; quote?: string }[];
+  options: { id?: string; text: string; source: 'original' | 'ai' | 'manual'; quote?: string }[];
   selected: string;
+  selectedId?: string;
   sourceLabel: string;
 }
 

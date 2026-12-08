@@ -103,6 +103,12 @@ p, h1, h2, h3, .draft-card p, .record-card p, .sentence-card p, .summary-desc, .
 .input-more-actions { display: flex; justify-content: center; gap: 16px; margin-top: 2px; }
 .decision-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 18px 0 12px; }
 .decision-head small { flex: 0 0 auto; font-size: 10px; color: var(--muted); }
+.decision-generate { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 12px; }
+.decision-generate small { color: var(--muted); font-size: 11px; }
+.decision-manual { margin: 12px 0; padding: 10px; border: 1px dashed var(--line); border-radius: 14px; }
+.decision-manual label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+.decision-manual textarea { min-height: 54px; }
+.count.over-limit { color: #B45A5A; }
 .decision-loading { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; padding: 14px 0; }
 .decision-empty { padding: 18px; border: 1px dashed var(--line); border-radius: 16px; text-align: center; }
 .decision-empty p { font-size: 12px; color: var(--muted); line-height: 1.6; }

@@ -5,12 +5,13 @@ import {
   type LucidRecord, type Screen, type TypeKey, type SummaryKind, type Step, type SaveState, type Fragment, type ClarificationRound,
 } from './model';
 import { localRuleProvider, mismatchWarning, explainFor } from './classification';
-import { loadCloudConfig, callCloud, callDecisionOptions, partsToFragments, syntheticDecisionOptions, emptyCloudConfig, CloudError, type CloudConfig, type CloudResult, type DecisionOption } from './cloud';
+import { loadCloudConfig, callCloud, callDecisionOptions, partsToFragments, emptyCloudConfig, CloudError, type CloudConfig, type CloudResult } from './cloud';
+import { MAX_ORIGINAL_UTF16, utf16Length, mergeDecisionOptions, selectedDecisionText } from './decision-core.mjs';
 
 type ThemeMode = 'system' | 'light' | 'dark';
 type VoiceState = 'recording' | 'transcribing' | 'complete' | 'permission' | 'error' | 'unsupported';
 type IconName = 'pen' | 'mic' | 'back' | 'more' | 'dot' | 'clock' | 'user' | 'search' | 'x' | 'check' | 'right' | 'down' | 'spark' | 'heart' | 'eye' | 'leaf' | 'plus' | 'sun' | 'moon' | 'monitor' | 'rotate' | 'ban' | 'play' | 'file' | 'history' | 'list';
-type DecisionChoice = { text: string; source: 'original' | 'ai' | 'manual'; quote?: string };
+type DecisionChoice = { id: string; text: string; source: 'original' | 'ai' | 'manual'; quote?: string };
 
 const typeMeta: Record<TypeKey, { label: string; sub: string; color: string; soft: string; icon: IconName }> = {
   fact: { label: '发生的事', sub: '可以观察或核对的信息', color: '#47718C', soft: '#E9F2F7', icon: 'eye' },
@@ -89,20 +90,41 @@ function Keyboard({ onKey }: { onKey: (k: string) => void }) { const rows = [['Q
 function TypeCard({ type, selected, onClick }: { type: TypeKey; selected: boolean; onClick: () => void }) { const m = typeMeta[type]; return <button className={'type-card ' + (selected ? 'selected' : '')} onClick={onClick} style={{ '--type': m.color, '--type-soft': m.soft } as CSSProperties}><span className="type-icon" style={{ color: m.color, background: m.soft }}><Icon name={m.icon} size={21} /></span><span className="type-copy"><strong>{m.label}</strong><small>{m.sub}</small></span><span className={'radio-dot ' + (selected ? 'checked' : '')} style={selected ? { background: m.color, borderColor: m.color } : {}}>{selected && <Icon name="check" size={13} stroke="#fff" />}</span></button>; }
 
 function Home({ drafts, onWrite, onSpeak, onContinue, onViewAll, onExample, onNav }: { drafts: LucidRecord[]; onWrite: () => void; onSpeak: () => void; onContinue: (id: string) => void; onViewAll: () => void; onExample: () => void; onNav: (s: Screen) => void }) {
-  return <div className="screen home-screen"><StatusBar /><div className="brand-row"><span className="brand">LUCID</span><button className="icon-button ghost"><Icon name="more" size={20} /></button></div><div className="home-content">{drafts.length ? <><div className="home-hero"><h1>此刻，<br />什么让你有点挂心？</h1><p>想到什么，就先记下来。</p></div><div className="draft-list">{drafts.slice(0, 1).map(r => <button className="draft-card" key={r.id} onClick={() => onContinue(r.id)}><div className="draft-meta"><span className={'mini-tag ' + (r.status === 'organizing' ? 'success' : 'saffron')}>{r.status === 'organizing' ? '整理中' : '草稿'}</span><span>{new Date(r.updatedAt).toLocaleDateString('zh-CN')}</span></div><p>{r.originalText}</p></button>)}{drafts.length > 1 && <button className="text-button subtle all-drafts-link" onClick={onViewAll}>查看全部草稿 · {drafts.length} 条</button>}</div><div className="home-actions"><button className="soft-action" onClick={onWrite}><Icon name="pen" size={19} />写下来</button><button className="soft-action" onClick={onSpeak}><Icon name="mic" size={19} />说一句</button></div></> : <><div className="home-hero centered"><span className="home-mark"><Icon name="spark" size={27} /></span><h1>此刻，<br />什么让你有点挂心？</h1><p>想到什么，就先记下来。</p></div><div className="home-actions stacked"><Primary onClick={onWrite}><Icon name="pen" size={20} />写下来</Primary><button className="secondary-button" onClick={onSpeak}><Icon name="mic" size={20} />说一句</button></div></>}<button className="text-button example-link" onClick={onExample}>先试试一个例子</button></div><BottomNav active="home" onNav={onNav} /></div>;
+  return <div className="screen home-screen"><StatusBar /><div className="brand-row"><span className="brand">LUCID</span></div><div className="home-content">{drafts.length ? <><div className="home-hero"><h1>此刻，<br />什么让你有点挂心？</h1><p>想到什么，就先记下来。</p></div><div className="draft-list">{drafts.slice(0, 1).map(r => <button className="draft-card" key={r.id} onClick={() => onContinue(r.id)}><div className="draft-meta"><span className={'mini-tag ' + (r.status === 'organizing' ? 'success' : 'saffron')}>{r.status === 'organizing' ? '整理中' : '草稿'}</span><span>{new Date(r.updatedAt).toLocaleDateString('zh-CN')}</span></div><p>{r.originalText}</p></button>)}{drafts.length > 1 && <button className="text-button subtle all-drafts-link" onClick={onViewAll}>查看全部草稿 · {drafts.length} 条</button>}</div><div className="home-actions"><button className="soft-action" onClick={onWrite}><Icon name="pen" size={19} />写下来</button><button className="soft-action" onClick={onSpeak}><Icon name="mic" size={19} />说一句</button></div></> : <><div className="home-hero centered"><span className="home-mark"><Icon name="spark" size={27} /></span><h1>此刻，<br />什么让你有点挂心？</h1><p>想到什么，就先记下来。</p></div><div className="home-actions stacked"><Primary onClick={onWrite}><Icon name="pen" size={20} />写下来</Primary><button className="secondary-button" onClick={onSpeak}><Icon name="mic" size={20} />说一句</button></div></>}<button className="text-button example-link" onClick={onExample}>先试试一个例子</button></div><BottomNav active="home" onNav={onNav} /></div>;
 }
 
-function InputScreen({ text, setText, status, onBack, onSave, onOrganize, onTogether, onDecision, onMic, keyboard, setKeyboard, onRetry, cloudConfigured }: { text: string; setText: (v: string) => void; status: SaveState; onBack: () => void; onSave: () => void; onOrganize: () => void; onTogether: () => void; onDecision: () => void; onMic: () => void; keyboard: boolean; setKeyboard: (v: boolean) => void; onRetry: () => void; cloudConfigured: boolean }) {
+function InputScreen({ text, setText, status, onBack, onSave, onOrganize, onTogether, onDecision, onMic, keyboard, setKeyboard, onRetry, cloudConfigured, cloudLoading }: { text: string; setText: (v: string) => void; status: SaveState; onBack: () => void; onSave: () => void; onOrganize: () => void; onTogether: () => void; onDecision: () => void; onMic: () => void; keyboard: boolean; setKeyboard: (v: boolean) => void; onRetry: () => void; cloudConfigured: boolean; cloudLoading: boolean }) {
   const areaRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (areaRef.current) { areaRef.current.style.height = 'auto'; areaRef.current.style.height = Math.min(areaRef.current.scrollHeight, 420) + 'px'; } }, [text]);
   const key = (k: string) => k === '⌫' ? setText(text.slice(0, -1)) : setText(text + k);
-  return <div className={'screen input-screen ' + (keyboard ? 'keyboard-open' : '')}><StatusBar /><Header title="写下让你挂心的事" onBack={onBack} /><div className="scroll-area input-scroll"><div className="editor-card"><textarea ref={areaRef} value={text} onChange={e => setText(e.target.value)} onFocus={() => { if (window.innerWidth > 740) setKeyboard(true); }} placeholder="想到什么，就先写下来。" /><div className="editor-footer">{text.trim() ? <button className={'save-status ' + status} onClick={status === 'failed' ? onRetry : undefined} disabled={status !== 'failed'}>{status === 'failed' ? <><Icon name="rotate" size={14} />保存失败，重试</> : status === 'saving' ? <><span className="spinner" />正在保存…</> : <><Icon name="check" size={14} />已保存</>}</button> : <span />}<span className="count">{text.length}/500</span></div></div>{text.length > 140 && <p className="long-hint">长文本可在输入区内滚动，底部操作区保持可见。</p>}</div><div className="bottom-area"><div className="input-action-row"><Primary disabled={isBlank(text)} onClick={onTogether}>陪你理理</Primary><button className="voice-button" aria-label="语音输入" onClick={onMic}><span className="voice-visual"><Icon name="mic" size={20} /></span></button></div><p className="input-net-note">{cloudConfigured ? '点按钮后才会把本次原文发给联网服务' : '未配置真实联网；将使用本地演示，也可手动整理'}</p><div className="input-more-actions"><button className="text-button" onClick={onOrganize}>手动整理</button><button className="text-button" onClick={onDecision}>做个选择</button><button className="text-button" onClick={onSave}>保存退出</button></div></div>{keyboard && <Keyboard onKey={key} />}</div>;
+  return <div className={'screen input-screen ' + (keyboard ? 'keyboard-open' : '')}><StatusBar /><Header title="写下让你挂心的事" onBack={onBack} /><div className="scroll-area input-scroll"><div className="editor-card"><textarea ref={areaRef} value={text} onChange={e => setText(e.target.value)} onFocus={() => { if (window.innerWidth > 740) setKeyboard(true); }} placeholder="想到什么，就先写下来。" /><div className="editor-footer">{text.trim() ? <button className={'save-status ' + status} onClick={status === 'failed' ? onRetry : undefined} disabled={status !== 'failed'}>{status === 'failed' ? <><Icon name="rotate" size={14} />保存失败，重试</> : status === 'saving' ? <><span className="spinner" />正在保存…</> : <><Icon name="check" size={14} />已保存</>}</button> : <span />}<span className={'count ' + (text.length > MAX_ORIGINAL_UTF16 ? 'over-limit' : '')}>{text.length}/{MAX_ORIGINAL_UTF16}</span></div></div>{text.length > 140 && <p className="long-hint">长文本可在输入区内滚动，底部操作区保持可见；超过 {MAX_ORIGINAL_UTF16} 字符仍可手动保存，但不能联网发送。</p>}</div><div className="bottom-area"><div className="input-action-row"><Primary disabled={isBlank(text)} onClick={onTogether}>陪你理理</Primary><button className="voice-button" aria-label="语音输入" onClick={onMic}><span className="voice-visual"><Icon name="mic" size={20} /></span></button></div><p className="input-net-note">{cloudLoading ? '正在检查联网配置…' : cloudConfigured ? '点“陪你理理”后，本次原文会发给联网服务；发送前可确认' : '联网未配置；可使用本地演示或手动整理'}</p><div className="input-more-actions"><button className="text-button" onClick={onOrganize}>手动整理</button><button className="text-button" onClick={onDecision}>做个选择</button><button className="text-button" onClick={onSave}>保存退出</button></div></div>{keyboard && <Keyboard onKey={key} />}</div>;
 }
 
-function DecisionScreen({ original, options, selected, setSelected, setOptions, loading, error, sourceLabel, onBack, onRetry, onSave }: { original: string; options: { text: string; source: 'original' | 'ai' | 'manual'; quote?: string }[]; selected: string; setSelected: (v: string) => void; setOptions: (v: { text: string; source: 'original' | 'ai' | 'manual'; quote?: string }[]) => void; loading: boolean; error: string; sourceLabel: string; onBack: () => void; onRetry: () => void; onSave: () => void }) {
-  const [editing, setEditing] = useState<number | null>(null); const [draft, setDraft] = useState('');
-  const change = (i: number, text: string) => setOptions(options.map((o, j) => j === i ? { ...o, text, source: 'manual' } : o));
-  return <div className="screen"><StatusBar /><Header title="做个选择" onBack={onBack} /><div className="scroll-area decision"><div className="sentence-card compact"><span className="eyebrow">这次的选择</span><p className="clamp-3">{original}</p></div><div className="decision-head"><h2 className="question compact">先看看你在权衡什么。</h2><small>{sourceLabel}</small></div>{loading && <div className="decision-loading"><span className="spinner" />正在整理候选选项…</div>}{error && <div className="cloud-warning">{error}<button className="text-button" onClick={onRetry}>重试</button></div>}{!loading && !options.length && <div className="decision-empty"><p>还没有候选选项。可以重试，也可以直接在下面写。</p><Primary onClick={onRetry}>帮我想两个选项</Primary></div>}<div className="decision-card-list">{options.map((o, i) => <div className={'decision-card ' + (selected === o.text ? 'selected' : '')} key={i}><button className="decision-choice" onClick={() => setSelected(o.text)}><span className="decision-radio">{selected === o.text ? '●' : '○'}</span><span><strong>{o.text || '写一个选项'}</strong><small>{o.source === 'original' ? '来自原文' : o.source === 'manual' ? '我写的' : '建议候选'}</small></span></button><div className="decision-card-actions"><button className="text-button" onClick={() => { setEditing(editing === i ? null : i); setDraft(o.text); }}>{editing === i ? '收起' : '改写'}</button></div>{editing === i && <div className="decision-edit"><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="按自己的话修改这个选项" /><Primary onClick={() => { change(i, draft.trim() || o.text); setEditing(null); }}>保存修改</Primary></div>}</div>)}</div><button className="text-button add-option" onClick={() => { const next = [...options, { text: '', source: 'manual' as const }]; setOptions(next); setEditing(next.length - 1); setDraft(''); }}><Icon name="plus" size={16} />添加一个选项</button>{!options.length && <div className="decision-manual"><textarea placeholder="也可以在这里直接写一个选项" onChange={e => { const text = e.target.value; setOptions(text.trim() ? [{ text, source: 'manual' as const }] : []); setSelected(text); }} /></div>}<p className="muted-note decision-note">选中只是记下此刻的倾向，不会自动创建待办；没有唯一正确的选项。</p><div className="bottom-area"><Primary disabled={!selected} onClick={onSave}>收个尾</Primary></div></div></div>;
+function DecisionScreen({ original, options, selectedId, setSelectedId, setOptions, loading, error, sourceLabel, onBack, onGenerate, onSave, cloudConfigured, cloudLoading, lengthError }: { original: string; options: DecisionChoice[]; selectedId: string; setSelectedId: (v: string) => void; setOptions: (v: DecisionChoice[]) => void; loading: boolean; error: string; sourceLabel: string; onBack: () => void; onGenerate: () => void; onSave: () => void; cloudConfigured: boolean; cloudLoading: boolean; lengthError: string }) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [editError, setEditError] = useState('');
+  const [manualDraft, setManualDraft] = useState('');
+  const selected = options.find(o => o.id === selectedId) || null;
+  const update = (id: string, text: string) => {
+    const value = text.trim();
+    if (!value) { setEditError('选项不能是空白'); return; }
+    setOptions(options.map(o => o.id === id ? { ...o, text: value, source: 'manual' as const, quote: undefined } : o));
+    setEditingId(null); setEditError('');
+  };
+  const add = () => {
+    const value = manualDraft.trim();
+    if (!value) return;
+    const id = `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setOptions([...options, { id, text: value, source: 'manual' as const }]);
+    setManualDraft(''); setSelectedId(id);
+  };
+  const addEmpty = () => {
+    const id = `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setOptions([...options, { id, text: '', source: 'manual' as const }]);
+    setEditingId(id); setDraft(''); setEditError('');
+  };
+  return <div className="screen"><StatusBar /><Header title="做个选择" onBack={onBack} /><div className="scroll-area decision"><div className="sentence-card compact"><span className="eyebrow">本次选择原文</span><p>{original}</p></div><div className="decision-head"><h2 className="question compact">先看看你在权衡什么。</h2><small>{sourceLabel}</small></div><div className="decision-generate"><button className="secondary-button" onClick={onGenerate} disabled={loading || !cloudConfigured || Boolean(lengthError)}>联网生成候选</button><small>{cloudLoading ? '正在检查联网配置…' : cloudConfigured ? '将把本次原文发给联网服务' : '联网未配置，可手动填写'}</small>{lengthError && <p className="cloud-warning">{lengthError}</p>}</div>{loading && <div className="decision-loading"><span className="spinner" />正在整理候选选项…</div>}{error && <div className="cloud-warning">{error}<button className="text-button" onClick={onGenerate}>重试</button></div>}<div className="decision-card-list">{options.map(o => <div className={'decision-card ' + (selectedId === o.id ? 'selected' : '')} key={o.id}><button className="decision-choice" onClick={() => setSelectedId(o.id)}><span className="decision-radio">{selectedId === o.id ? '●' : '○'}</span><span><strong>{o.text || '写一个选项'}</strong><small>{o.source === 'original' ? '来自原文' : o.source === 'manual' ? '我写的' : '建议候选'}</small></span></button><div className="decision-card-actions"><button className="text-button" onClick={() => { setEditingId(editingId === o.id ? null : o.id); setDraft(o.text); setEditError(''); }}>{editingId === o.id ? '收起' : '改写'}</button></div>{editingId === o.id && <div className="decision-edit"><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="按自己的话修改这个选项" autoFocus /><Primary disabled={!draft.trim()} onClick={() => update(o.id, draft)}>保存修改</Primary>{editError && <div className="cloud-warning">{editError}</div>}</div>}</div>)}</div><div className="decision-manual"><label>直接写一个选项</label><textarea value={manualDraft} onChange={e => setManualDraft(e.target.value)} placeholder="不用等联网候选，也可以现在手写" /><button className="text-button" disabled={!manualDraft.trim()} onClick={add}>添加为候选</button><button className="text-button add-option" onClick={addEmpty}><Icon name="plus" size={16} />添加一个选项</button></div><p className="muted-note decision-note">选中只是记下此刻的倾向，不会自动创建待办；没有唯一正确的选项。</p><div className="bottom-area"><Primary disabled={!selected || !selected.text.trim()} onClick={onSave}>收个尾</Primary></div></div></div>;
 }
 
 function Classify({ text, selected, setSelected, onBack, onContinue, onExamples, onUnsure, onSplit }: { text: string; selected: TypeKey | null; setSelected: (t: TypeKey) => void; onBack: () => void; onContinue: () => void; onExamples: () => void; onUnsure: () => void; onSplit: () => void }) {
@@ -311,6 +333,7 @@ export default function App() {
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [pay, setPay] = useState<'pending' | 'success' | 'failed'>('pending');
   const [cloudConfig, setCloudConfig] = useState<CloudConfig>(() => emptyCloudConfig());
+  const [cloudLoading, setCloudLoading] = useState(true);
   const [cloudStatus, setCloudStatus] = useState<'idle' | 'sending' | 'done' | 'error'>('idle');
   const [cloudError, setCloudError] = useState('');
   const [cloudConfirmed, setCloudConfirmed] = useState(false);
@@ -322,7 +345,7 @@ export default function App() {
   const [cloudReviewBack, setCloudReviewBack] = useState(false);
   const [decisionOriginal, setDecisionOriginal] = useState('');
   const [decisionOptions, setDecisionOptions] = useState<DecisionChoice[]>([]);
-  const [decisionSelected, setDecisionSelected] = useState('');
+  const [decisionSelectedId, setDecisionSelectedId] = useState('');
   const [decisionLoading, setDecisionLoading] = useState(false);
   const [decisionError, setDecisionError] = useState('');
   const [decisionSourceLabel, setDecisionSourceLabel] = useState('');
@@ -332,6 +355,9 @@ export default function App() {
   const cloudConfigRef = useRef<CloudConfig>(cloudConfig);
   const cloudAttemptRef = useRef<{ generation: number; recordId: string; original: string; revision: number; roundId: string; requestID: string; phase: 'initial' | 'followup'; question: string; reply: string; configKey: string; controller: AbortController; cancelled: boolean; timedOut: boolean } | null>(null);
   const cloudGenerationRef = useRef(0);
+  const decisionAbortRef = useRef<AbortController | null>(null);
+  const decisionGenerationRef = useRef(0);
+  const decisionOptionsRef = useRef<DecisionChoice[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
   const [toast, setToast] = useState<{ text: string; undo?: boolean } | null>(null);
   const [cycle, setCycle] = useState<'month' | 'year'>('month');
@@ -342,7 +368,8 @@ export default function App() {
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
   useEffect(() => { inputTextRef.current = inputText; }, [inputText]);
   useEffect(() => { cloudConfigRef.current = cloudConfig; }, [cloudConfig]);
-  useEffect(() => { const controller = new AbortController(); loadCloudConfig(controller.signal).then(setCloudConfig).catch(() => setCloudConfig(emptyCloudConfig())); return () => controller.abort(); }, []);
+  useEffect(() => { decisionOptionsRef.current = decisionOptions; }, [decisionOptions]);
+  useEffect(() => { const controller = new AbortController(); setCloudLoading(true); loadCloudConfig(controller.signal).then(c => { setCloudConfig(c); setCloudLoading(false); }).catch(() => { setCloudConfig(emptyCloudConfig()); setCloudLoading(false); }); return () => controller.abort(); }, []);
   useEffect(() => { const mq = window.matchMedia('(prefers-color-scheme: dark)'); const sync = () => setResolved(themeMode === 'system' ? (mq.matches ? 'dark' : 'light') : themeMode); sync(); mq.addEventListener?.('change', sync); return () => mq.removeEventListener?.('change', sync); }, [themeMode]);
   useEffect(() => { document.documentElement.dataset.theme = resolved; localStorage.setItem('lucid-theme', themeMode); }, [resolved, themeMode]);
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(null), 2800); return () => clearTimeout(id); }, [toast]);
@@ -352,6 +379,7 @@ export default function App() {
   function persist(next: LucidRecord[]) { const ok = writeRecords(next); if (!ok) { setStorageError('本地保存失败，原文仍在当前页面保留。'); setSaveStatus('failed'); } else { setStorageError(null); } return ok; }
   function commit(id: string | null, patch: Partial<LucidRecord>) { if (!id) return; const next = recordsRef.current.map(r => r.id === id ? { ...r, ...patch, updatedAt: Date.now() } : r); recordsRef.current = next; setRecords(next); persist(next); }
   function invalidateCloudAttempt() { cloudGenerationRef.current += 1; const attempt = cloudAttemptRef.current; if (attempt) { attempt.cancelled = true; try { attempt.controller.abort(); } catch {} if (cloudAbort.current === attempt.controller) cloudAbort.current = null; } cloudAttemptRef.current = null; }
+  function invalidateDecisionAttempt() { decisionGenerationRef.current += 1; const controller = decisionAbortRef.current; if (controller) { try { controller.abort(); } catch {} } decisionAbortRef.current = null; setDecisionLoading(false); }
   function isCurrentAttempt(attempt: NonNullable<typeof cloudAttemptRef.current>) {
     if (cloudAttemptRef.current !== attempt || attempt.cancelled) return false;
     if (attempt.controller.signal.aborted && !attempt.timedOut) return false;
@@ -365,11 +393,12 @@ export default function App() {
     return key === attempt.configKey;
   }
   function ensureActive(text = inputText) { if (activeId) return activeId; if (!text.trim()) return null; const rec = createRecord(text); const next = [...recordsRef.current, rec]; recordsRef.current = next; setRecords(next); setActiveId(rec.id); activeIdRef.current = rec.id; persist(next); return rec.id; }
-  function loadRecord(rec: LucidRecord, navigate = true) { invalidateCloudAttempt(); setSheet(null); setActiveId(rec.id); activeIdRef.current = rec.id; setInputText(rec.originalText); inputTextRef.current = rec.originalText; setSelectedType(rec.category); setFragments(rec.fragments || []); setActiveFragmentId(rec.fragments?.[0]?.id || ''); setClarifyAnswer(rec.rounds[rec.rounds.length - 1]?.answer || ''); setHistory(false); setChoice(rec.treatment); setBasisChoice(rec.basis as 'clear' | 'some' | 'unclear' | null); setActionText(rec.actionText); setCloudQuestion(rec.cloudQuestion || ''); setCloudRoundId(rec.cloudRoundID || ''); setCloudRequestID(rec.cloudRequestID || ''); setCloudResult(null); setCloudReviewBack(rec.step === 'cloudReview'); setDecisionSelected(rec.decision?.selected || ''); setDecisionOptions(rec.decision?.options || []); setDecisionOriginal(rec.originalText); setSaveStatus(rec.saveStatus); setScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step); if (navigate) pushScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step, rec.id); }
+  function loadRecord(rec: LucidRecord, navigate = true) { invalidateCloudAttempt(); invalidateDecisionAttempt(); setSheet(null); setActiveId(rec.id); activeIdRef.current = rec.id; setInputText(rec.originalText); inputTextRef.current = rec.originalText; setSelectedType(rec.category); setFragments(rec.fragments || []); setActiveFragmentId(rec.fragments?.[0]?.id || ''); setClarifyAnswer(rec.rounds[rec.rounds.length - 1]?.answer || ''); setHistory(false); setChoice(rec.treatment); setBasisChoice(rec.basis as 'clear' | 'some' | 'unclear' | null); setActionText(rec.actionText); setCloudQuestion(rec.cloudQuestion || ''); setCloudRoundId(rec.cloudRoundID || ''); setCloudRequestID(rec.cloudRequestID || ''); setCloudResult(null); setCloudReviewBack(rec.step === 'cloudReview'); setDecisionOptions([]); setDecisionSelectedId(''); const loadedDecisionOptions = (rec.decision?.options || []).map((o, index) => ({ ...o, id: o.id || `legacy-${index}` })); const loadedSelected = loadedDecisionOptions.find(o => o.id === rec.decision?.selectedId) || loadedDecisionOptions.find(o => o.text === rec.decision?.selected); setDecisionOptions(loadedDecisionOptions); decisionOptionsRef.current = loadedDecisionOptions; setDecisionSelectedId(loadedSelected?.id || ''); setDecisionOriginal(rec.originalText); setSaveStatus(rec.saveStatus); setScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step); if (navigate) pushScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step, rec.id); }
   function pushScreen(next: Screen, recordId: string | null = activeId) { const url = new URL(window.location.href); url.searchParams.set('screen', next); if (recordId && next !== 'home' && next !== 'review') url.searchParams.set('record', recordId); else url.searchParams.delete('record'); window.history.pushState({ screen: next, recordId }, '', url); setScreen(next); }
-  function go(next: Screen, recordId: string | null = activeId) { invalidateCloudAttempt(); setKeyboard(false); setSheet(null); setVoice(null); setScreen(next); pushScreen(next, recordId); }
+  function go(next: Screen, recordId: string | null = activeId) { invalidateCloudAttempt(); invalidateDecisionAttempt(); setKeyboard(false); setSheet(null); setVoice(null); setScreen(next); pushScreen(next, recordId); }
   function setText(v: string) {
     invalidateCloudAttempt();
+    invalidateDecisionAttempt();
     const changed = v !== inputText;
     setInputText(v); inputTextRef.current = v;
     const id = activeIdRef.current || (v.trim() ? ensureActive(v) : null);
@@ -513,6 +542,7 @@ export default function App() {
   function openCloudInitial() {
     const id = activeIdRef.current || activeId;
     if (!id) return;
+    if (utf16Length(inputText) > MAX_ORIGINAL_UTF16) { setToast({ text: `原文超过 ${MAX_ORIGINAL_UTF16} 个 UTF-16 字符，不能联网发送；仍可手动整理或保存。` }); return; }
     const requestID = makeRequestId('cloud-initial'); const roundID = uid('round');
     setCloudStatus('idle'); setCloudError(''); setCloudConfirmed(false); setCloudDraft({ phase: 'initial', question: '', reply: '' }); setCloudRequestID(requestID); setCloudRoundId(roundID); commit(id, { cloudRequestID: requestID, cloudRoundID: roundID, cloudQuestion: '' }); setSheet('cloud');
   }
@@ -533,6 +563,8 @@ export default function App() {
   function openExample() { loadCase('我把新画发给老师，请他给点意见。老师还没有回复。我觉得他是不是嫌我画得差，有点难过。'); setToast({ text: '已填入示例，可以修改后再开始' }); }
   async function startTogether() {
     if (isBlank(inputText)) return;
+    if (utf16Length(inputText) > MAX_ORIGINAL_UTF16) { setToast({ text: `原文超过 ${MAX_ORIGINAL_UTF16} 个 UTF-16 字符，不能联网发送；仍可手动整理或保存。` }); return; }
+    if (cloudLoading) { setToast({ text: '正在检查联网配置，请稍候；也可以先手动整理。' }); return; }
     if (cloudConfigRef.current.configured) { if (!activeIdRef.current) ensureActive(inputText); openCloudInitial(); return; }
     const id = activeIdRef.current || ensureActive(inputText); if (!id) return;
     const local = await localRuleProvider.classify(inputText);
@@ -548,26 +580,43 @@ export default function App() {
   function startDecision() {
     if (isBlank(inputText)) return;
     const id = activeIdRef.current || ensureActive(inputText); if (!id) return;
-    setDecisionOriginal(inputText); setDecisionOptions([]); setDecisionSelected(''); setDecisionError(''); setDecisionLoading(false); setDecisionSourceLabel(cloudConfigRef.current.configured ? '联网候选' : '本地演示（非模型）');
+    invalidateDecisionAttempt();
+    setDecisionOriginal(inputText); setDecisionOptions([]); setDecisionSelectedId(''); setDecisionError(''); setDecisionLoading(false); setDecisionSourceLabel('还没有生成候选；可以先手填');
     go('decision', id);
-    requestDecision(id, inputText);
   }
-  async function requestDecision(id = activeIdRef.current, original = inputText) {
-    if (!id) return;
-    setDecisionLoading(true); setDecisionError(''); setDecisionSelected('');
-    if (!cloudConfigRef.current.configured) { setDecisionOptions(syntheticDecisionOptions(original)); setDecisionSourceLabel('本地演示（非模型）'); setDecisionLoading(false); return; }
+  async function generateDecision() {
+    const id = activeIdRef.current; const original = decisionOriginal || inputText;
+    if (!id || !original.trim() || decisionLoading) return;
+    if (decisionAbortRef.current) return;
+    if (!cloudConfigRef.current.configured) { setDecisionError('联网未配置，可手动填写。'); return; }
+    if (utf16Length(original) > MAX_ORIGINAL_UTF16) { setDecisionError(`原文超过 ${MAX_ORIGINAL_UTF16} 个 UTF-16 字符，不能发送；仍可手动填写和保存。`); return; }
+    const generation = decisionGenerationRef.current + 1; decisionGenerationRef.current = generation;
+    const controller = new AbortController(); decisionAbortRef.current = controller;
+    const timeoutMs = Math.max(250, Number((window as any).__LUCID_CLOUD_TIMEOUT_MS || 30000));
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    setDecisionLoading(true); setDecisionError('');
     try {
-      const response = await callDecisionOptions(original, cloudConfigRef.current, makeRequestId('decision'), undefined);
-      if (activeIdRef.current !== id || inputTextRef.current !== original) return;
-      setDecisionOptions(response.options.map(o => ({ text: o.text, source: o.source, quote: o.quote }))); setDecisionSourceLabel(`联网候选 · ${response.provider}`);
+      const response = await callDecisionOptions(original, cloudConfigRef.current, makeRequestId('decision'), controller.signal);
+      if (decisionGenerationRef.current !== generation || activeIdRef.current !== id || inputTextRef.current !== original || decisionAbortRef.current !== controller) return;
+      const aiOptions: DecisionChoice[] = response.options.map((o, index) => ({ id: `ai-${generation}-${index}`, text: o.text, source: o.source, quote: o.quote }));
+      const merged = mergeDecisionOptions(decisionOptionsRef.current, aiOptions);
+      setDecisionOptions(merged); decisionOptionsRef.current = merged; setDecisionSourceLabel(`联网候选 · ${response.provider}`);
     } catch (error: any) {
-      setDecisionOptions([]); setDecisionError(error?.status === 429 ? '候选请求太频繁，请稍后再试或手动填写。' : '联网候选暂时不可用，可以手动填写。');
-    } finally { setDecisionLoading(false); }
+      if (decisionGenerationRef.current !== generation || activeIdRef.current !== id || inputTextRef.current !== original || decisionAbortRef.current !== controller) return;
+      if (error?.name === 'AbortError') setDecisionError('候选请求超时；已有内容仍保留，可继续手填或重试。');
+      else setDecisionError(error?.status === 429 ? '候选请求太频繁，请稍后再试或手动填写。' : '联网候选暂时不可用，可以手动填写。');
+    } finally {
+      window.clearTimeout(timer);
+      if (decisionGenerationRef.current === generation && decisionAbortRef.current === controller) { setDecisionLoading(false); decisionAbortRef.current = null; }
+    }
   }
+  function updateDecisionOptions(next: DecisionChoice[]) { decisionOptionsRef.current = next; setDecisionOptions(next); }
   function saveDecision() {
-    if (!activeId || !decisionSelected.trim()) return;
-    const options = decisionOptions.filter(o => o.text.trim()).map(o => ({ text: o.text.trim(), source: o.source, quote: o.quote || '' }));
-    const decision = { options, selected: decisionSelected.trim(), sourceLabel: decisionSourceLabel };
+    const selected = decisionOptions.find(o => o.id === decisionSelectedId) || null;
+    const selectedText = selectedDecisionText(decisionOptions, decisionSelectedId);
+    if (!activeId || !selected || !selectedText) return;
+    const options = decisionOptions.filter(o => o.text.trim()).map(o => ({ id: o.id, text: o.text.trim(), source: o.source, quote: o.quote || '' }));
+    const decision = { options, selected: selectedText, selectedId: selected.id, sourceLabel: decisionSourceLabel };
     commit(activeId, { decision, status: 'settled', step: 'summary', treatment: 'letgo', actionStatus: 'none' });
     go('summary', activeId);
   }
@@ -583,8 +632,8 @@ export default function App() {
   return <div className="app-viewport">
     <div className={'phone ' + (keyboard ? 'keyboard-open' : '')}><div className="phone-inner">
       {screen === 'home' && <Home drafts={drafts} onWrite={() => openNew('text')} onSpeak={() => openNew('voice')} onContinue={id => { const rec = recordsRef.current.find(r => r.id === id); if (rec) loadRecord(rec); }} onViewAll={() => go('review', null)} onExample={openExample} onNav={s => { if (s === 'review') go('review', null); else if (s === 'account') go('account', null); }} />}
-      {screen === 'input' && <InputScreen text={inputText} setText={setText} status={saveStatus} onBack={saveExit} onSave={saveExit} onOrganize={organize} onTogether={startTogether} onDecision={startDecision} onMic={startVoice} keyboard={keyboard} setKeyboard={setKeyboard} onRetry={retrySave} cloudConfigured={cloudConfig.configured} />}
-      {screen === 'decision' && <DecisionScreen original={decisionOriginal || inputText} options={decisionOptions} selected={decisionSelected} setSelected={setDecisionSelected} setOptions={setDecisionOptions} loading={decisionLoading} error={decisionError} sourceLabel={decisionSourceLabel} onBack={() => go('input', activeId)} onRetry={() => requestDecision(activeId || undefined, decisionOriginal || inputText)} onSave={saveDecision} />}
+      {screen === 'input' && <InputScreen text={inputText} setText={setText} status={saveStatus} onBack={saveExit} onSave={saveExit} onOrganize={organize} onTogether={startTogether} onDecision={startDecision} onMic={startVoice} keyboard={keyboard} setKeyboard={setKeyboard} onRetry={retrySave} cloudConfigured={cloudConfig.configured} cloudLoading={cloudLoading} />}
+      {screen === 'decision' && <DecisionScreen original={decisionOriginal || inputText} options={decisionOptions} selectedId={decisionSelectedId} setSelectedId={setDecisionSelectedId} setOptions={updateDecisionOptions} loading={decisionLoading} error={decisionError} sourceLabel={decisionSourceLabel} onBack={() => go('input', activeId)} onGenerate={generateDecision} onSave={saveDecision} cloudConfigured={cloudConfig.configured} cloudLoading={cloudLoading} lengthError={utf16Length(decisionOriginal || inputText) > MAX_ORIGINAL_UTF16 ? `原文超过 ${MAX_ORIGINAL_UTF16} 个 UTF-16 字符，不能联网生成；仍可手动填写并保存。` : ''} />}
       {screen === 'classify' && <FragmentClassifyV3 text={inputText} replyText={activeRecord?.rounds?.[activeRecord.rounds.length - 1]?.answer || ''} fragments={fragments} setFragments={updateFragments} onBack={() => go('input', activeId)} onContinue={continueClassify} onExamples={() => setSheet('examples')} onCloud={openCloudInitial} />}
       {screen === 'clarify' && <Clarify question={cloudQuestion || question} answer={clarifyAnswer} setAnswer={v => { setClarifyAnswer(v); if (activeId) commit(activeId, { step: 'clarify' }); }} rounds={activeRecord?.rounds || []} history={history} setHistory={setHistory} onBack={() => go('classify', activeId)} onSubmit={() => cloudQuestion ? openCloudFollowup() : submitClarify(false)} onSkip={() => cloudQuestion ? skipCloudFollowup() : submitClarify(true)} />}
       {screen === 'basis' && <BasisScreen state={basisChoice} guessText={fragments.find(f => f.type === 'guess')?.text} setState={v => { setBasisChoice(v); if (activeRecord) commit(activeRecord.id, { basis: v }); }} onBack={() => go('clarify', activeId)} onContinue={() => continueBasis(basisChoice || 'unclear')} />}
