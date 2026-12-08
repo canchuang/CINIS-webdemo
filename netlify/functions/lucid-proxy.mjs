@@ -1,6 +1,5 @@
 // LUCID same-origin proxy. Modern Netlify Function signature + native config.rateLimit.
 // Secrets are Netlify Function environment variables only; never logged or returned.
-const API_PREFIX = '/api/lucid';
 const ALLOWED_HOSTS = new Set(
   String(process.env.LUCID_ALLOWED_HOSTS || 'portfolio-redesign--yanxihe-desgin.netlify.app')
     .split(',').map(v => v.trim()).filter(Boolean)
@@ -13,26 +12,25 @@ const ALLOWED_FIELDS = {
 };
 const MAX_BODY = 24000;
 const MAX_ORIGINAL = 1200;
+const RELEASE = '20261208-ai-config-1';
 
 const json = (status, value) => new Response(JSON.stringify(value), {
   status,
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
 });
 const backend = () => String(process.env.LUCID_BACKEND_URL || '').replace(/\/+$/, '');
-const configured = () => {
-  const token = process.env.LUCID_ACCESS_TOKEN || '';
-  return Boolean(
-    process.env.LUCID_PROXY_ENABLED === 'true' &&
-    backend() === ALLOWED_UPSTREAM &&
-    token.length >= 32
-  );
-};
+const enabled = () => process.env.LUCID_PROXY_ENABLED === 'true';
+const tokenPresent = () => (process.env.LUCID_ACCESS_TOKEN || '').length >= 32;
+const backendMatches = () => backend() === ALLOWED_UPSTREAM;
+const configured = () => Boolean(enabled() && tokenPresent() && backendMatches());
+const failureReason = () => backendMatches() ? (enabled() ? (tokenPresent() ? undefined : 'credential_unavailable') : 'proxy_not_enabled') : 'backend_url_mismatch';
 const publicConfig = () => ({
+  release: RELEASE,
   configured: configured(),
-  service: String(process.env.AI_PROVIDER_NAME || '未配置'),
-  model: String(process.env.AI_MODEL || '未配置'),
-  backendAddress: configured() ? new URL(ALLOWED_UPSTREAM).hostname : '',
-  reason: configured() ? undefined : 'proxy_disabled_or_missing_server_credentials',
+  service: String(process.env.AI_PROVIDER_NAME || 'LUCID API'),
+  model: String(process.env.AI_MODEL || '由服务端提供'),
+  backendAddress: backendMatches() ? new URL(ALLOWED_UPSTREAM).hostname : '',
+  reason: configured() ? undefined : failureReason(),
 });
 function allowedHost(request) {
   try { return ALLOWED_HOSTS.has(new URL(request.url).hostname); } catch { return false; }
@@ -56,7 +54,7 @@ export default async (request) => {
   if (!ALLOWED_ROUTES.has(url.pathname)) return json(404, { error: 'not_found' });
   if (!allowedHost(request)) return json(403, { error: 'host_not_allowed' });
   if (request.method !== 'POST') return json(405, { error: 'method_not_allowed' });
-  if (!configured()) return json(503, { error: 'not_configured' });
+  if (!configured()) return json(503, { error: failureReason() || 'not_configured' });
   const text = await request.text();
   if (Buffer.byteLength(text, 'utf8') > MAX_BODY) return json(413, { error: 'input_too_large' });
   let body;
