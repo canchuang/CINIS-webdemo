@@ -63,6 +63,31 @@ test('proxy rejects extra fields before forwarding', async () => {
   } finally { proxy.close(); }
 });
 
+test('proxy forwards decision options with only requestID/original', async () => {
+  let seen = null;
+  const backend = createServer((req, res) => {
+    let body = ''; req.on('data', c => body += c); req.on('end', () => {
+      seen = { url: req.url, body: JSON.parse(body) };
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ requestID: seen.body.requestID, provider: 'MockTest', model: 'mock-ui', options: [
+        { text: '先继续当前方向', source: 'ai', quote: '' },
+        { text: '先停下来补信息', source: 'ai', quote: '' },
+      ] }));
+    });
+  });
+  const backendPort = await listen(backend);
+  const proxy = createProxyServer({ LUCID_BACKEND_URL: `http://127.0.0.1:${backendPort}`, LUCID_ACCESS_TOKEN: 't'.repeat(32) });
+  const port = await listen(proxy);
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/lucid/decision-options`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestID: 'decision-test-01', original: '要不要继续学画画？' }) });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.options.length, 2);
+    assert.equal(seen.url, '/v1/decision-options');
+    assert.deepEqual(Object.keys(seen.body), ['requestID', 'original']);
+  } finally { proxy.close(); backend.close(); }
+});
+
 test('proxy preserves 409/429/504 statuses without exposing upstream body', async () => {
   for (const status of [409, 429, 504]) {
     const backend = createServer((req, res) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: status === 409 ? 'request_id_conflict' : status === 429 ? 'limit_reached' : 'provider_timeout', leak: 'should-not-leak' })); });

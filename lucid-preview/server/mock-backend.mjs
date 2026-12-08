@@ -51,6 +51,16 @@ const server = createServer(async (req, res) => {
   const forcedStatus = Number(process.env.MOCK_STATUS || 0);
   if (forcedStatus >= 400) { res.writeHead(forcedStatus, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: forcedStatus === 429 ? 'limit_reached' : forcedStatus === 409 ? 'request_id_conflict' : 'provider_timeout' })); return; }
   if (req.url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"status":"ok"}'); return; }
+  if (req.url === '/v1/decision-options') {
+    let body = ''; for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body);
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ requestID: input.requestID, provider: 'MockTest', model: 'mock-ui', options: [
+      { text: '先按现在的方向继续，边做边看', source: 'ai', quote: '' },
+      { text: '先停一下，补一个关键信息再决定', source: 'ai', quote: '' },
+    ] }));
+    return;
+  }
   if (req.url !== '/v1/clarifications' || req.method !== 'POST') { res.writeHead(404); res.end(); return; }
   let body = ''; for await (const chunk of req) body += chunk;
   const input = JSON.parse(body);

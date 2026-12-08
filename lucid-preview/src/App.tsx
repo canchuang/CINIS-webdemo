@@ -421,7 +421,7 @@ export default function App() {
   function stopVoice() { const s = voiceSession.current; if (s?.recognition) { try { s.recognition.stop(); } catch {} } }
   function cancelVoice() { const s = voiceSession.current; if (s) { s.cancelled = true; try { s.recognition?.abort?.(); } catch {} } setVoice(null); }
   function finishVoice() { const s = voiceSession.current; if (!s || !voiceTranscript.trim() || s.inserted) return; if (s.recordId && activeId !== s.recordId) { setVoice(null); setToast({ text: '已切换记录，这次语音结果未写入' }); return; } const text = voiceTranscript.trim(); const current = inputText; const at = Math.min(s.insertAt ?? current.length, current.length); const next = current.slice(0, at) + text + current.slice(at); s.inserted = true; setInputText(next); if (s.recordId) commit(s.recordId, { originalText: next }); else if (next.trim()) { const id = ensureActive(next); if (id) commit(id, { originalText: next }); } setVoice(null); setVoiceTranscript(''); setToast({ text: '语音已插入到输入框' }); }
-  function buy() { setPay('pending'); setSheet('purchase'); window.setTimeout(() => setPay('success'), 1400); }
+  function buy() { if (isPublic) { setToast({ text: '当前为公开演示版，支付与订阅暂未接入' }); return; } setPay('pending'); setSheet('purchase'); window.setTimeout(() => setPay('success'), 1400); }
   function cloudErrorText(error: any) {    if (error instanceof CloudError) {
       if (error.status === 401) return '访问口令无效；请联系服务端配置者。';
       if (error.status === 409) return '记录已变化，请重新发起本次整理。';
@@ -578,6 +578,7 @@ export default function App() {
   const hasMixed = /[。！？；;]/.test(inputText) && inputText.length > 24;
   const closeSheet = () => setSheet(null);
   const showDev = params.get('dev') === '1';
+  const isPublic = !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
 
   return <div className="app-viewport">
     <div className={'phone ' + (keyboard ? 'keyboard-open' : '')}><div className="phone-inner">
