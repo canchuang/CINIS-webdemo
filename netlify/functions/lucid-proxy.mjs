@@ -12,7 +12,7 @@ const ALLOWED_FIELDS = {
 };
 const MAX_BODY = 24000;
 const MAX_ORIGINAL = 1200;
-const RELEASE = '20261208-ai-config-1';
+const RELEASE = '20261208-ai-config-2';
 
 const json = (status, value) => new Response(JSON.stringify(value), {
   status,
