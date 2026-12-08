@@ -131,7 +131,7 @@ function DecisionScreen({ original, options, selectedId, setSelectedId, setOptio
     setOptions([...options, { id, text: '', source: 'manual' as const }]);
     setEditingId(id); setDraft(''); setEditError('');
   };
-  return <div className="screen"><StatusBar /><Header title="做个选择" onBack={onBack} /><div className="scroll-area decision"><div className="sentence-card compact"><span className="eyebrow">本次选择原文</span><p>{original}</p></div><div className="decision-head"><h2 className="question compact">先看看你在权衡什么。</h2><small>{sourceLabel}</small></div><div className="decision-generate"><button className="secondary-button" onClick={onGenerate} disabled={loading || !cloudConfigured || Boolean(lengthError)}>生成候选</button><small>{cloudConfigured ? '会使用本次原文生成候选' : '暂时不可用，可手动填写'}</small>{lengthError && <p className="cloud-warning">{lengthError}</p>}</div>{loading && <div className="decision-loading"><span className="spinner" />正在整理…</div>}{error && <div className="cloud-warning">{error}<button className="text-button" onClick={onGenerate}>重试</button></div>}<div className="decision-card-list">{options.map(o => <div className={'decision-card ' + (selectedId === o.id ? 'selected' : '')} key={o.id}><button className="decision-choice" onClick={() => setSelectedId(o.id)}><span className="decision-radio">{selectedId === o.id ? '●' : '○'}</span><span><strong>{o.text || '写一个选项'}</strong><small>{o.source === 'original' ? '来自原文' : o.source === 'manual' ? '我写的' : '建议候选'}</small></span></button><div className="decision-card-actions"><button className="text-button" onClick={() => { setEditingId(editingId === o.id ? null : o.id); setDraft(o.text); setEditError(''); }}>{editingId === o.id ? '收起' : '改写'}</button></div>{editingId === o.id && <div className="decision-edit"><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="按自己的话修改这个选项" autoFocus /><Primary disabled={!draft.trim()} onClick={() => update(o.id, draft)}>保存修改</Primary>{editError && <div className="cloud-warning">{editError}</div>}</div>}</div>)}</div><div className="decision-manual"><label>直接写一个选项</label><textarea value={manualDraft} onChange={e => setManualDraft(e.target.value)} placeholder="不用等候选，也可以现在手写" /><button className="text-button" disabled={!manualDraft.trim()} onClick={add}>添加为候选</button><button className="text-button add-option" onClick={addEmpty}><Icon name="plus" size={16} />添加一个选项</button></div><p className="muted-note decision-note">选中只是记下此刻的倾向，不会自动创建待办；没有唯一正确的选项。</p><div className="bottom-area"><Primary disabled={!selected || !selected.text.trim()} onClick={onSave}>收个尾</Primary></div></div></div>;
+  return <div className="screen"><StatusBar /><Header title="做个选择" onBack={onBack} /><div className="scroll-area decision"><div className="sentence-card compact"><span className="eyebrow">本次选择原文</span><p>{original}</p></div><div className="decision-head"><h2 className="question compact">先看看你在权衡什么。</h2><small>{sourceLabel}</small></div><div className="decision-generate"><button className="secondary-button" onClick={onGenerate} disabled={loading || Boolean(lengthError)}>生成候选</button><small>{cloudConfigured ? '会使用本次原文生成候选' : '暂时不可用，可手动填写'}</small>{lengthError && <p className="cloud-warning">{lengthError}</p>}</div>{loading && <div className="decision-loading"><span className="spinner" />正在整理…</div>}{error && <div className="cloud-warning">{error}<button className="text-button" onClick={onGenerate}>重试</button></div>}<div className="decision-card-list">{options.map(o => <div className={'decision-card ' + (selectedId === o.id ? 'selected' : '')} key={o.id}><button className="decision-choice" onClick={() => setSelectedId(o.id)}><span className="decision-radio">{selectedId === o.id ? '●' : '○'}</span><span><strong>{o.text || '写一个选项'}</strong><small>{o.source === 'original' ? '来自原文' : o.source === 'manual' ? '我写的' : '建议候选'}</small></span></button><div className="decision-card-actions"><button className="text-button" onClick={() => { setEditingId(editingId === o.id ? null : o.id); setDraft(o.text); setEditError(''); }}>{editingId === o.id ? '收起' : '改写'}</button></div>{editingId === o.id && <div className="decision-edit"><textarea value={draft} onChange={e => setDraft(e.target.value)} placeholder="按自己的话修改这个选项" autoFocus /><Primary disabled={!draft.trim()} onClick={() => update(o.id, draft)}>保存修改</Primary>{editError && <div className="cloud-warning">{editError}</div>}</div>}</div>)}</div><div className="decision-manual"><label>直接写一个选项</label><textarea value={manualDraft} onChange={e => setManualDraft(e.target.value)} placeholder="不用等候选，也可以现在手写" /><button className="text-button" disabled={!manualDraft.trim()} onClick={add}>添加为候选</button><button className="text-button add-option" onClick={addEmpty}><Icon name="plus" size={16} />添加一个选项</button></div><p className="muted-note decision-note">选中只是记下此刻的倾向，不会自动创建待办；没有唯一正确的选项。</p><div className="bottom-area"><Primary disabled={!selected || !selected.text.trim()} onClick={onSave}>收个尾</Primary></div></div></div>;
 }
 
 function Classify({ text, selected, setSelected, onBack, onContinue, onExamples, onUnsure, onSplit }: { text: string; selected: TypeKey | null; setSelected: (t: TypeKey) => void; onBack: () => void; onContinue: () => void; onExamples: () => void; onUnsure: () => void; onSplit: () => void }) {
@@ -385,6 +385,8 @@ export default function App() {
   const cloudProbeStartedAtRef = useRef(0);
   const decisionAbortRef = useRef<AbortController | null>(null);
   const decisionGenerationRef = useRef(0);
+  const screenRef = useRef<Screen>('home');
+  const inputOpRef = useRef(0);
   const decisionOptionsRef = useRef<DecisionChoice[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
   const [toast, setToast] = useState<{ text: string; undo?: boolean } | null>(null);
@@ -397,10 +399,19 @@ export default function App() {
 
   useEffect(() => { recordsRef.current = records; }, [records]);
   useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
+  useEffect(() => { screenRef.current = screen; }, [screen]);
   useEffect(() => { inputTextRef.current = inputText; }, [inputText]);
   useEffect(() => { cloudConfigRef.current = cloudConfig; }, [cloudConfig]);
   useEffect(() => { decisionOptionsRef.current = decisionOptions; }, [decisionOptions]);
-  useEffect(() => { void checkCloudAvailability({ force: true }); return () => { const probe = cloudProbeRef.current; if (probe) { try { probe.controller.abort(); } catch {} cloudProbeRef.current = null; } }; }, []);
+  useEffect(() => {
+    void checkCloudAvailability();
+    return () => {
+      cloudProbeGenerationRef.current += 1;
+      cloudProbeStartedAtRef.current = 0;
+      const probe = cloudProbeRef.current;
+      if (probe) { try { probe.controller.abort(); } catch {} cloudProbeRef.current = null; }
+    };
+  }, []);
   useEffect(() => { const mq = window.matchMedia('(prefers-color-scheme: dark)'); const sync = () => setResolved(themeMode === 'system' ? (mq.matches ? 'dark' : 'light') : themeMode); sync(); mq.addEventListener?.('change', sync); return () => mq.removeEventListener?.('change', sync); }, [themeMode]);
   useEffect(() => { document.documentElement.dataset.theme = resolved; try { localStorage.setItem('lucid-theme', themeMode); } catch { /* theme storage is optional */ } }, [resolved, themeMode]);
   useEffect(() => {
@@ -413,7 +424,7 @@ export default function App() {
   }, []);
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(null), 2800); return () => clearTimeout(id); }, [toast]);
   useEffect(() => { const rid = params.get('record'); if (!rid) return; const rec = recordsRef.current.find(r => r.id === rid); if (rec) loadRecord(rec, false); /* eslint-disable-next-line */ }, []);
-  useEffect(() => { const onPop = () => { invalidateCloudAttempt(); const p = new URLSearchParams(window.location.search); const s = p.get('screen') as Screen | null; if (s && screenList.some(x => x.key === s)) setScreen(s); const rid = p.get('record'); if (rid) { const rec = recordsRef.current.find(r => r.id === rid); if (rec) loadRecord(rec, false); } }; window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
+  useEffect(() => { const onPop = () => { inputOpRef.current += 1; invalidateCloudAttempt(); invalidateDecisionAttempt(); const p = new URLSearchParams(window.location.search); const s = p.get('screen') as Screen | null; if (s && screenList.some(x => x.key === s)) setScreen(s); const rid = p.get('record'); if (rid) { const rec = recordsRef.current.find(r => r.id === rid); if (rec) loadRecord(rec, false); } }; window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
 
   const CLOUD_PROBE_COOLDOWN_MS = 6000;
   function checkCloudAvailability(): Promise<boolean> {
@@ -421,6 +432,7 @@ export default function App() {
     if (inflight) return inflight.promise;
     if (cloudConfigRef.current.configured) { setCloudAvailability('ready'); return Promise.resolve(true); }
     if (cloudProbeStartedAtRef.current && Date.now() - cloudProbeStartedAtRef.current < CLOUD_PROBE_COOLDOWN_MS) {
+      setCloudAvailability('unavailable');
       return Promise.resolve(false);
     }
     const generation = ++cloudProbeGenerationRef.current;
@@ -445,10 +457,11 @@ export default function App() {
   function persist(next: LucidRecord[]) { recordsRef.current = next; dirtyRef.current = true; return flushWriteNow(); }
   function flushRecords(next?: LucidRecord[]) { if (next) { recordsRef.current = next; dirtyRef.current = true; } return flushWriteNow(); }
   function commit(id: string | null, patch: Partial<LucidRecord>, opts: { coalesce?: boolean } = {}) {
-    if (!id) return;
+    if (!id) return false;
     const next = recordsRef.current.map(r => r.id === id ? { ...r, ...patch, updatedAt: Date.now() } : r);
     recordsRef.current = next; setRecords(next); dirtyRef.current = true;
-    if (opts.coalesce) noteEditWrite(); else persist(next);
+    if (opts.coalesce) { noteEditWrite(); return true; }
+    return persist(next);
   }
   function flushWriteNow(): boolean {
     if (writeTimer.current) { window.clearTimeout(writeTimer.current); writeTimer.current = null; }
@@ -487,10 +500,11 @@ export default function App() {
   }
   function settlePendingWrites() { if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; } return flushWriteNow(); }
   function ensureActive(text = inputText) { if (activeId) return activeId; if (!text.trim()) return null; const rec = createRecord(text); const next = [...recordsRef.current, rec]; recordsRef.current = next; setRecords(next); setActiveId(rec.id); activeIdRef.current = rec.id; dirtyRef.current = true; return rec.id; }
-  function loadRecord(rec: LucidRecord, navigate = true) { settlePendingWrites(); invalidateCloudAttempt(); invalidateDecisionAttempt(); setSheet(null); setActiveId(rec.id); activeIdRef.current = rec.id; setInputText(rec.originalText); inputTextRef.current = rec.originalText; setSelectedType(rec.category); setFragments(rec.fragments || []); setActiveFragmentId(rec.fragments?.[0]?.id || ''); setClarifyAnswer(rec.rounds[rec.rounds.length - 1]?.answer || ''); setHistory(false); setChoice(rec.treatment); setBasisChoice(rec.basis as 'clear' | 'some' | 'unclear' | null); setActionText(rec.actionText); setCloudQuestion(rec.cloudQuestion || ''); setCloudRoundId(rec.cloudRoundID || ''); setCloudRequestID(rec.cloudRequestID || ''); setCloudResult(null); setCloudReviewBack(rec.step === 'cloudReview'); setDecisionOptions([]); setDecisionSelectedId(''); const loadedDecisionOptions = (rec.decision?.options || []).map((o, index) => ({ ...o, id: o.id || `legacy-${index}` })); const loadedSelected = loadedDecisionOptions.find(o => o.id === rec.decision?.selectedId) || loadedDecisionOptions.find(o => o.text === rec.decision?.selected); setDecisionOptions(loadedDecisionOptions); decisionOptionsRef.current = loadedDecisionOptions; setDecisionSelectedId(loadedSelected?.id || ''); setDecisionOriginal(rec.originalText); setSaveStatus(rec.saveStatus); setScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step); if (navigate) pushScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step, rec.id); }
+  function loadRecord(rec: LucidRecord, navigate = true) { settlePendingWrites(); inputOpRef.current += 1; invalidateCloudAttempt(); invalidateDecisionAttempt(); setSheet(null); setActiveId(rec.id); activeIdRef.current = rec.id; setInputText(rec.originalText); inputTextRef.current = rec.originalText; setSelectedType(rec.category); setFragments(rec.fragments || []); setActiveFragmentId(rec.fragments?.[0]?.id || ''); setClarifyAnswer(rec.rounds[rec.rounds.length - 1]?.answer || ''); setHistory(false); setChoice(rec.treatment); setBasisChoice(rec.basis as 'clear' | 'some' | 'unclear' | null); setActionText(rec.actionText); setCloudQuestion(rec.cloudQuestion || ''); setCloudRoundId(rec.cloudRoundID || ''); setCloudRequestID(rec.cloudRequestID || ''); setCloudResult(null); setCloudReviewBack(rec.step === 'cloudReview'); setDecisionOptions([]); setDecisionSelectedId(''); const loadedDecisionOptions = (rec.decision?.options || []).map((o, index) => ({ ...o, id: o.id || `legacy-${index}` })); const loadedSelected = loadedDecisionOptions.find(o => o.id === rec.decision?.selectedId) || loadedDecisionOptions.find(o => o.text === rec.decision?.selected); setDecisionOptions(loadedDecisionOptions); decisionOptionsRef.current = loadedDecisionOptions; setDecisionSelectedId(loadedSelected?.id || ''); setDecisionOriginal(rec.originalText); setSaveStatus(rec.saveStatus); setScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step); if (navigate) pushScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step, rec.id); }
   function pushScreen(next: Screen, recordId: string | null = activeId) { const url = new URL(window.location.href); url.searchParams.set('screen', next); if (recordId && next !== 'home' && next !== 'review') url.searchParams.set('record', recordId); else url.searchParams.delete('record'); window.history.pushState({ screen: next, recordId }, '', url); setScreen(next); }
-  function go(next: Screen, recordId: string | null = activeId) { settlePendingWrites(); invalidateCloudAttempt(); invalidateDecisionAttempt(); setKeyboard(false); setSheet(null); setVoice(null); setScreen(next); pushScreen(next, recordId); }
+  function go(next: Screen, recordId: string | null = activeId) { settlePendingWrites(); inputOpRef.current += 1; invalidateCloudAttempt(); invalidateDecisionAttempt(); setKeyboard(false); setSheet(null); setVoice(null); setScreen(next); pushScreen(next, recordId); }
   function setText(v: string) {
+    inputOpRef.current += 1;
     invalidateCloudAttempt();
     invalidateDecisionAttempt();
     const changed = v !== inputText;
@@ -499,7 +513,7 @@ export default function App() {
     if (changed && activeIdRef.current) { setCloudQuestion(''); setCloudRoundId(''); setCloudRequestID(''); setCloudResult(null); setCloudReviewBack(false); }
     if (id) {
       const current = recordsRef.current.find(r => r.id === id);
-      const patch: Partial<LucidRecord> = { originalText: v, cloudQuestion: '', cloudRoundID: '', cloudRequestID: '', status: 'draft', step: 'input', saveStatus: 'saving' };
+      const patch: Partial<LucidRecord> = { originalText: v, cloudQuestion: '', cloudRoundID: '', cloudRequestID: '', status: 'draft', step: 'input' };
       if (changed) {
         patch.version = (current?.version || 1) + 1;
         patch.result = emptyResult();
@@ -520,7 +534,14 @@ export default function App() {
   function retrySave() { if (activeId) { const ok = persist(recordsRef.current); setSaveStatus(ok ? 'saved' : 'failed'); if (ok) setToast({ text: '已重新保存' }); } }
   function updateFragments(next: Fragment[]) { invalidateCloudAttempt(); setFragments(next); if (activeIdRef.current) { const rec = recordsRef.current.find(r => r.id === activeIdRef.current); commit(activeIdRef.current, { fragments: next, category: next[0]?.type || rec?.category || null, categoryConfirmed: true, status: 'organizing', step: 'classify' }); } }
   function openNew(kind: 'text' | 'voice') { const current = activeId ? recordsRef.current.find(r => r.id === activeId) : null; if (current && current.status !== 'settled' && inputText.trim()) commit(activeId, { originalText: inputText, status: 'draft', step: 'input', saveStatus: 'saved' }); setActiveId(null); activeIdRef.current = null; setInputText(''); inputTextRef.current = ''; setSelectedType(null); setClarifyAnswer(''); setChoice(null); setActionText(''); setSaveStatus('saved'); setCloudQuestion(''); setCloudRoundId(''); setCloudRequestID(''); setCloudResult(null); setCloudReviewBack(false); go('input', null); if (kind === 'voice') window.setTimeout(startVoice, 260); }
-  function saveExit() { if (inputText.trim()) { const id = activeId || ensureActive(inputText); commit(id, { originalText: inputText, status: 'draft', step: 'input', saveStatus: 'saved' }); } setActiveId(null); activeIdRef.current = null; setInputText(''); inputTextRef.current = ''; go('home', null); }
+  function saveExit() {
+    if (inputText.trim()) {
+      const id = activeId || ensureActive(inputText);
+      const ok = commit(id, { originalText: inputText, status: 'draft', step: 'input', saveStatus: 'saved' });
+      if (!ok) { setToast({ text: '没能保存，请再试一次' }); return; }
+    }
+    setActiveId(null); activeIdRef.current = null; setInputText(''); inputTextRef.current = ''; go('home', null);
+  }
   async function organize() { if (isBlank(inputText)) return; const id = activeId || ensureActive(inputText); setAnalyzing(true); try { const result = await localRuleProvider.classify(inputText); await new Promise(r => window.setTimeout(r, 260)); commit(id, { originalText: inputText, fragments: result.fragments, status: 'organizing', step: 'classify', saveStatus: 'saved' }); setFragments(result.fragments); setActiveFragmentId(result.fragments[0]?.id || ''); setKeyboard(false); go('classify', id); } catch { setToast({ text: '分析没有完成，原文仍然保留，可以重试或手动整理。' }); } finally { setAnalyzing(false); } }
   function chooseType(t: TypeKey) { invalidateCloudAttempt(); setSelectedType(t); if (activeId) commit(activeId, { category: t, categoryConfirmed: true, status: 'organizing', step: 'classify' }); }
   function continueClassify() { if (!fragments.length) return; const id = activeId || ensureActive(inputText); const rec = recordsRef.current.find(r => r.id === id); const hasCloudResult = Boolean(rec?.cloudRoundID && !rec.cloudQuestion && rec.fragments?.some(f => f.source === 'cloud')); const hasGuess = fragments.some(f => f.type === 'guess' || f.confirmation === 'uncertain'); const confirmed = fragments.map(f => ({ ...f, confirmed: true, confirmation: 'confirmed' as const })); if (hasCloudResult) { commit(id, { fragments: confirmed, category: confirmed[0]?.type || rec?.category || null, categoryConfirmed: true, status: 'organizing', step: 'cloudReview', saveStatus: 'saved' }); setCloudReviewBack(true); go('cloudReview', id); } else if (hasGuess) { commit(id, { fragments: confirmed, category: confirmed[0]?.type || null, categoryConfirmed: true, status: 'organizing', step: 'clarify', saveStatus: 'saved' }); go('clarify', id); } else { commit(id, { fragments: confirmed, category: confirmed[0]?.type || 'fact', categoryConfirmed: true, status: 'organizing', step: 'settle', treatment: null, actionStatus: 'none', saveStatus: 'saved' }); setCloudReviewBack(false); go('settle', id); } }
@@ -659,14 +680,19 @@ export default function App() {
   async function startTogether() {
     if (isBlank(inputText)) return;
     if (utf16Length(inputText) > MAX_ORIGINAL_UTF16) { setToast({ text: '内容较长，暂时不能自动整理；仍可保存或手动整理。' }); return; }
-    if (cloudConfigRef.current.configured) { if (!activeIdRef.current) ensureActive(inputText); openCloudInitial(); return; }
+    const op = inputOpRef.current;
+    const original = inputText;
+    const startedId = activeIdRef.current;
+    const stillCurrent = () => inputOpRef.current === op && inputTextRef.current === original && activeIdRef.current === startedId && screenRef.current === 'input';
+    if (cloudConfigRef.current.configured) { if (!activeIdRef.current) ensureActive(original); if (!stillCurrent()) return; openCloudInitial(); return; }
     setAnalyzing(true);
-    try {
-      const ready = await ensureCloudReady();
-      if (ready && cloudConfigRef.current.configured) { if (!activeIdRef.current) ensureActive(inputText); openCloudInitial(); return; }
-    } finally { setAnalyzing(false); }
-    const id = activeIdRef.current || ensureActive(inputText); if (!id) return;
-    const local = await localRuleProvider.classify(inputText);
+    let ready = false;
+    try { ready = await ensureCloudReady(); } finally { setAnalyzing(false); }
+    if (!stillCurrent()) return;
+    if (ready && cloudConfigRef.current.configured) { if (!activeIdRef.current) ensureActive(original); if (!stillCurrent()) return; openCloudInitial(); return; }
+    const id = activeIdRef.current || ensureActive(original); if (!id) return;
+    const local = await localRuleProvider.classify(original);
+    if (!stillCurrent() || activeIdRef.current !== id || inputTextRef.current !== original) return;
     const parts = local.fragments.map(f => ({ kind: f.type, quote: f.text, reason: f.explanation || '本地规则建议', source: 'original' as const }));
     const facts = local.fragments.filter(f => f.type === 'fact').map(f => f.text).join('；');
     const guesses = local.fragments.filter(f => f.type === 'guess').map(f => f.text).join('；');
@@ -688,14 +714,15 @@ export default function App() {
     if (!id || !original.trim() || decisionLoading) return;
     if (decisionAbortRef.current) return;
     if (utf16Length(original) > MAX_ORIGINAL_UTF16) { setDecisionError('内容较长，暂时不能生成候选；仍可手动填写和保存。'); return; }
-    if (!cloudConfigRef.current.configured) {
-      setDecisionLoading(true);
-      try { await ensureCloudReady(); } finally { setDecisionLoading(false); }
-      if (!cloudConfigRef.current.configured) { setDecisionError('暂时不可用，可手动填写。'); return; }
-      if (activeIdRef.current !== id) return;
-    }
     const generation = decisionGenerationRef.current + 1; decisionGenerationRef.current = generation;
     const controller = new AbortController(); decisionAbortRef.current = controller;
+    const stale = () => decisionGenerationRef.current !== generation || decisionAbortRef.current !== controller || activeIdRef.current !== id || (decisionOriginal || inputTextRef.current) !== original || screenRef.current !== 'decision';
+    if (!cloudConfigRef.current.configured) {
+      setDecisionLoading(true);
+      try { await ensureCloudReady(); } finally { if (!stale()) setDecisionLoading(false); }
+      if (stale()) return;
+      if (!cloudConfigRef.current.configured) { setDecisionError('暂时不可用，可手动填写。'); if (decisionAbortRef.current === controller) decisionAbortRef.current = null; return; }
+    }
     const timeoutMs = Math.max(250, Number((window as any).__LUCID_CLOUD_TIMEOUT_MS || 30000));
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     setDecisionLoading(true); setDecisionError('');

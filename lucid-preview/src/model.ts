@@ -151,7 +151,7 @@ export function normalizeRecord(raw: Partial<LucidRecord>): LucidRecord {
     ...base,
     ...raw,
     version: raw.version || 1,
-    saveStatus: raw.saveStatus || 'saved',
+    saveStatus: raw.saveStatus === 'failed' ? 'failed' : 'saved',
     category: raw.category || null,
     categoryConfirmed: !!raw.categoryConfirmed,
     fragments: raw.fragments || [],
