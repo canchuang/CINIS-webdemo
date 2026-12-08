@@ -85,7 +85,7 @@ export default async (request) => {
 
 // Code-based rate limit: all plans support this; 6 requests per IP+domain per 60s.
 export const config = {
-  path: "/api/lucid/*",
+  path: ['/api/lucid/config', '/api/lucid/clarifications', '/api/lucid/decision-options'],
   rateLimit: {
     windowLimit: 6,
     windowSize: 60,
