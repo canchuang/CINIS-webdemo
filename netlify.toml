@@ -1,7 +1,12 @@
-﻿[build]
+[build]
   base = "experiments/art-direction/direction-b-modern-editorial"
   publish = "."
 
 [functions]
   directory = "../../../netlify/functions"
+
+[[redirects]]
+  from = "/netlify/functions/*"
+  to = "/404.html"
+  status = 404
 
