@@ -288,31 +288,37 @@ function Review({ records, query, setQuery, filter, onSelectFilter, onOpen, onNa
   useEffect(() => { if (ref.current && initialScroll) ref.current.scrollTop = initialScroll; }, [initialScroll]);
   useEffect(() => {
     if (!menuOpen) return;
-    const onDown = (event: MouseEvent) => {
+    const onDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (menuRef.current?.contains(target) || btnRef.current?.contains(target)) return;
       setMenuOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); setMenuOpen(false); btnRef.current?.focus(); return; }
-      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-      const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') || []);
-      if (!items.length) return;
-      event.preventDefault();
-      const index = items.indexOf(document.activeElement as HTMLButtonElement);
-      const next = event.key === 'ArrowDown' ? (index + 1) % items.length : (index - 1 + items.length) % items.length;
-      items[next].focus();
+    const menu = menuRef.current;
+    const onFocusOut = (event: FocusEvent) => {
+      const next = event.relatedTarget as Node | null;
+      if (next && (menu?.contains(next) || btnRef.current?.contains(next))) return;
+      setMenuOpen(false);
     };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    const items = menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]');
+    document.addEventListener('pointerdown', onDown);
+    menu?.addEventListener('focusout', onFocusOut);
+    const items = menu?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]');
     const current = Array.from(items || []).find(b => b.getAttribute('aria-checked') === 'true') || items?.[0];
     current?.focus();
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+    return () => { document.removeEventListener('pointerdown', onDown); menu?.removeEventListener('focusout', onFocusOut); };
   }, [menuOpen]);
+  const onMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Escape') { event.preventDefault(); setMenuOpen(false); btnRef.current?.focus(); return; }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') || []);
+    if (!items.length) return;
+    event.preventDefault();
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === 'ArrowDown' ? (index + 1) % items.length : (index - 1 + items.length) % items.length;
+    items[next].focus();
+  };
   const closeMenu = () => { setMenuOpen(false); btnRef.current?.focus(); };
   const shown = records.filter(r => statusFilter(r, filter) && (searchableText(r).includes(query) || tagFor(r).includes(query)));
-  const filterButton = <div className="filter-anchor"><button ref={btnRef} className="icon-button filter-icon-button" aria-label={`筛选：${filter}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}><Icon name="list" size={20} />{filter !== '全部' && <span className="filter-dot" />}</button>{menuOpen && <div ref={menuRef} className="filter-popover" role="menu" aria-label="筛选记录">{REVIEW_FILTERS.map(f => <button key={f} role="menuitemradio" aria-checked={filter === f} className={'filter-menu-row' + (filter === f ? ' selected' : '')} onClick={() => { onSelectFilter(f); closeMenu(); }}><span>{f}</span>{filter === f && <Icon name="check" size={16} />}</button>)}</div>}</div>;
+  const filterButton = <div className="filter-anchor"><button ref={btnRef} className="icon-button filter-icon-button" aria-label={`筛选：${filter}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}><Icon name="list" size={20} />{filter !== '全部' && <span className="filter-dot" />}</button>{menuOpen && <div ref={menuRef} className="filter-popover" role="menu" aria-label="筛选记录" onKeyDown={onMenuKeyDown}>{REVIEW_FILTERS.map(f => <button key={f} role="menuitemradio" aria-checked={filter === f} className={'filter-menu-row' + (filter === f ? ' selected' : '')} onClick={() => { onSelectFilter(f); closeMenu(); }}><span>{f}</span>{filter === f && <Icon name="check" size={16} />}</button>)}</div>}</div>;
   return <div className="screen"><StatusBar /><Header title="回看" right={filterButton} /><div className="scroll-area review" ref={ref}><div className="search-box"><Icon name="search" size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索记录" />{query && <button className="icon-button tiny" onClick={() => setQuery('')} aria-label="清空搜索"><Icon name="x" size={15} /></button>}</div><div className="record-list">{!records.length ? <div className="empty-state"><span className="empty-icon"><Icon name="file" size={25} /></span><h3>还没有记录</h3><p>先去「当下」写一条，或从草稿继续。</p></div> : shown.length ? shown.map(r => <button className="record-card" key={r.id} onClick={() => onOpen(r.id)}><div className="record-head"><span className={'mini-tag ' + (tagFor(r) === '草稿' ? 'saffron' : tagFor(r) === '整理中' ? 'success' : 'linen')}>{tagFor(r)}</span><span>{new Date(r.updatedAt).toLocaleDateString('zh-CN')}</span></div><p>{query ? highlight(getSnippet(r, query), query) : getSnippet(r, '')}</p></button>) : <div className="empty-state"><span className="empty-icon"><Icon name="search" size={25} /></span><h3>{query ? '没有找到记录' : '当前筛选没有记录'}</h3><p>{query ? '换个关键词，或清空搜索再看看。' : '换个筛选条件试试。'}</p></div>}</div></div><BottomNav active="review" onNav={onNav} /></div>;
 }
 function highlight(text: string, query: string) { if (!query) return text; const i = text.toLowerCase().indexOf(query.toLowerCase()); if (i < 0) return text; return <>{text.slice(0, i)}<mark>{text.slice(i, i + query.length)}</mark>{text.slice(i + query.length)}</>; }
@@ -330,7 +336,7 @@ function VoiceSheet({ state, transcript, onClose, onFinish, onStop, onRetry }: {
 function Examples({ onClose }: { onClose: () => void }) { const ex = [{ t: '发生的事', b: '两小时没收到回复。', c: typeMeta.fact }, { t: '我的感受', b: '不安、失落。', c: typeMeta.feeling }, { t: '我的推测', b: '我猜对方觉得我烦。', c: typeMeta.guess }, { t: '我能做的', b: '先把手头这件事做完，晚点再看手机。', c: typeMeta.action }]; return <><div className="sheet-heading"><h3>例子</h3><button className="icon-button tiny" onClick={onClose}><Icon name="x" size={18} /></button></div><p className="muted-note">同一句话可以拆成不同层次，不必一次选得很准。</p><div className="examples-list">{ex.map(e => <div className="example-row" key={e.t}><span className="type-icon small" style={{ background: e.c.soft, color: e.c.color }}><Icon name={e.c.icon} size={17} /></span><div><strong>{e.t}</strong><p>{e.b}</p></div></div>)}</div></>; }
 
 function CloudConfirm({ config, text, question, reply, phase, confirmed, setConfirmed, state, error, checking, onRecheck, onClose, onSend }: { config: CloudConfig; text: string; question: string; reply: string; phase: 'initial' | 'followup'; confirmed: boolean; setConfirmed: (v: boolean) => void; state: 'idle' | 'sending' | 'done' | 'error'; error: string; checking: boolean; onRecheck: () => void; onClose: () => void; onSend: () => void }) {
-  return <><div className="sheet-heading"><h3>{phase === 'initial' ? '帮我分开看' : '确认发送这次补答'}</h3><button className="icon-button tiny" onClick={onClose}><Icon name="x" size={18} /></button></div><p className="muted-note">{phase === 'initial' ? '确认后会发送本次原文。' : '确认后会发送本次原文和补答。'}</p><div className="cloud-preview"><small>本次原文</small><p>{text}</p>{phase === 'followup' && <><small className="cloud-sub-label">需要确认的问题</small><p>{question}</p><small className="cloud-sub-label">你的补答</small><p>{reply || '（这次先跳过补答）'}</p></>}</div>{!config.configured ? <div className="cloud-warning">暂时无法发送，可以改用手动整理。<button className="text-button" onClick={onRecheck} disabled={checking}>{checking ? '正在检查…' : '再试一次'}</button></div> : <label className="cloud-confirm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />我确认发送本次原文</label>}{error && <div className="cloud-error">{error}</div>}<div className="cloud-buttons"><button className="secondary-button" onClick={onClose}>取消 / 手动整理</button><Primary disabled={!config.configured || !confirmed || state === 'sending' || (phase === 'followup' && !reply.trim())} onClick={onSend}>{state === 'sending' ? '正在发送…' : '确认发送'}</Primary></div></>;
+  return <><div className="sheet-heading"><h3>{phase === 'initial' ? '帮我分开看' : '确认发送这次补答'}</h3><button className="icon-button tiny" onClick={onClose}><Icon name="x" size={18} /></button></div><p className="muted-note">{phase === 'initial' ? '确认后会发送本次原文。' : '确认后会发送本次原文和补答。'}</p><div className="cloud-preview"><small>本次原文</small><p>{text}</p>{phase === 'followup' && <><small className="cloud-sub-label">需要确认的问题</small><p>{question}</p><small className="cloud-sub-label">你的补答</small><p>{reply || '（这次先跳过补答）'}</p></>}</div>{config.configured ? <label className="cloud-confirm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />我确认发送本次原文</label> : checking ? <p className="muted-note">正在准备…</p> : <div className="cloud-warning">暂时无法发送，可以改用手动整理。<button className="text-button" onClick={onRecheck}>再试一次</button></div>}{error && <div className="cloud-error">{error}</div>}<div className="cloud-buttons"><button className="secondary-button" onClick={onClose}>取消 / 手动整理</button><Primary disabled={!config.configured || !confirmed || state === 'sending' || (phase === 'followup' && !reply.trim())} onClick={onSend}>{state === 'sending' ? '正在整理…' : '确认发送'}</Primary></div></>;
 }
 
 function FragmentsSheet({ fragments, setFragments, onClose, onConfirm }: { fragments: Fragment[]; setFragments: (f: Fragment[]) => void; onClose: () => void; onConfirm: () => void }) {
@@ -454,7 +460,7 @@ export default function App() {
   }, []);
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(null), 2800); return () => clearTimeout(id); }, [toast]);
   useEffect(() => { const rid = params.get('record'); if (!rid) return; const rec = recordsRef.current.find(r => r.id === rid); if (rec) loadRecord(rec, false); /* eslint-disable-next-line */ }, []);
-  useEffect(() => { const onPop = () => { inputOpRef.current += 1; invalidateCloudAttempt(); invalidateDecisionAttempt(); const p = new URLSearchParams(window.location.search); const s = p.get('screen') as Screen | null; if (s && screenList.some(x => x.key === s)) setScreen(s); const rid = p.get('record'); if (rid) { const rec = recordsRef.current.find(r => r.id === rid); if (rec) loadRecord(rec, false); } }; window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
+  useEffect(() => { const onPop = () => { inputOpRef.current += 1; invalidateCloudAttempt(); invalidateDecisionAttempt(); const p = new URLSearchParams(window.location.search); const s = p.get('screen') as Screen | null; if (s === 'review' && screenRef.current !== 'review') { setQuery(''); setFilter('全部'); setReviewScroll(0); } if (s && screenList.some(x => x.key === s)) setScreen(s); const rid = p.get('record'); if (rid) { const rec = recordsRef.current.find(r => r.id === rid); if (rec) loadRecord(rec, false); } }; window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
 
   const CLOUD_PROBE_COOLDOWN_MS = 6000;
   function checkCloudAvailability(): Promise<boolean> {
@@ -712,28 +718,32 @@ export default function App() {
     if (utf16Length(inputText) > MAX_ORIGINAL_UTF16) { setToast({ text: '内容较长，暂时不能自动整理；仍可保存或手动整理。' }); return; }
     const op = inputOpRef.current;
     const original = inputText;
-    const startedId = activeIdRef.current;
-    const stillCurrent = () => inputOpRef.current === op && inputTextRef.current === original && activeIdRef.current === startedId && screenRef.current === 'input';
-    if (cloudConfigRef.current.configured) { if (!activeIdRef.current) ensureActive(original); if (!stillCurrent()) return; openCloudInitial(); return; }
+    // Capture the record identity *after* it exists: entries without an active
+    // record (examples / loadCase) must not be treated as stale just because the
+    // id changed from null to a new id.
+    const expectedId = activeIdRef.current || ensureActive(original);
+    if (!expectedId) return;
+    const stillCurrent = () => inputOpRef.current === op && inputTextRef.current === original && activeIdRef.current === expectedId && screenRef.current === 'input';
+    if (!stillCurrent()) return;
+    if (cloudConfigRef.current.configured) { openCloudInitial(); return; }
     // A read-only availability probe is already running: do not make the user
     // wait for it before reviewing their own text. The sheet reflects readiness
     // as soon as the probe settles.
-    if (cloudProbeRef.current) { if (!activeIdRef.current) ensureActive(original); if (!stillCurrent()) return; openCloudInitial(); return; }
+    if (cloudProbeRef.current) { openCloudInitial(); return; }
     setAnalyzing(true);
     let ready = false;
     try { ready = await ensureCloudReady(); } finally { setAnalyzing(false); }
     if (!stillCurrent()) return;
-    if (ready && cloudConfigRef.current.configured) { if (!activeIdRef.current) ensureActive(original); if (!stillCurrent()) return; openCloudInitial(); return; }
-    const id = activeIdRef.current || ensureActive(original); if (!id) return;
+    if (ready && cloudConfigRef.current.configured) { openCloudInitial(); return; }
     const local = await localRuleProvider.classify(original);
-    if (!stillCurrent() || activeIdRef.current !== id || inputTextRef.current !== original) return;
+    if (!stillCurrent()) return;
     const parts = local.fragments.map(f => ({ kind: f.type, quote: f.text, reason: f.explanation || '本地规则建议', source: 'original' as const }));
     const facts = local.fragments.filter(f => f.type === 'fact').map(f => f.text).join('；');
     const guesses = local.fragments.filter(f => f.type === 'guess').map(f => f.text).join('；');
     const feelings = local.fragments.filter(f => f.type === 'feeling').map(f => f.text).join('；');
     const uncertain = local.fragments.filter(f => f.confirmation === 'uncertain').map(f => f.text).join('；');
     const response: CloudResult = { requestID: 'local-' + Date.now(), provider: 'Local Demo', model: 'local-rules', result: { parts, known: facts, interpretation: guesses, unknown: uncertain, question: '', summary: '基础整理：先把看到的几项分开。', suggestedAction: '', feeling: feelings } as any };
-    applyCloudResponse(id, response, 'initial', uid('round'), '', '');
+    applyCloudResponse(expectedId, response, 'initial', uid('round'), '', '');
     setToast({ text: '已用基础整理' });
   }
   function startDecision() {
