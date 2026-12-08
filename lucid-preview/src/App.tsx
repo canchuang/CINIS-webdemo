@@ -5,7 +5,7 @@ import {
   type LucidRecord, type Screen, type TypeKey, type SummaryKind, type Step, type SaveState, type Fragment, type ClarificationRound,
 } from './model';
 import { localRuleProvider, mismatchWarning, explainFor } from './classification';
-import { loadCloudConfig, callCloud, callDecisionOptions, partsToFragments, emptyCloudConfig, CloudError, type CloudConfig, type CloudResult } from './cloud';
+import { probeCloudConfig, callCloud, callDecisionOptions, partsToFragments, emptyCloudConfig, CloudError, type CloudConfig, type CloudResult } from './cloud';
 import { MAX_ORIGINAL_UTF16, utf16Length, mergeDecisionOptions, selectedDecisionText } from './decision-core.mjs';
 import { STATUS_ICONS } from './status-icons';
 
@@ -299,8 +299,8 @@ function VoiceSheet({ state, transcript, onClose, onFinish, onStop, onRetry }: {
 
 function Examples({ onClose }: { onClose: () => void }) { const ex = [{ t: '发生的事', b: '两小时没收到回复。', c: typeMeta.fact }, { t: '我的感受', b: '不安、失落。', c: typeMeta.feeling }, { t: '我的推测', b: '我猜对方觉得我烦。', c: typeMeta.guess }, { t: '我能做的', b: '先把手头这件事做完，晚点再看手机。', c: typeMeta.action }]; return <><div className="sheet-heading"><h3>例子</h3><button className="icon-button tiny" onClick={onClose}><Icon name="x" size={18} /></button></div><p className="muted-note">同一句话可以拆成不同层次，不必一次选得很准。</p><div className="examples-list">{ex.map(e => <div className="example-row" key={e.t}><span className="type-icon small" style={{ background: e.c.soft, color: e.c.color }}><Icon name={e.c.icon} size={17} /></span><div><strong>{e.t}</strong><p>{e.b}</p></div></div>)}</div></>; }
 
-function CloudConfirm({ config, text, question, reply, phase, confirmed, setConfirmed, state, error, onClose, onSend }: { config: CloudConfig; text: string; question: string; reply: string; phase: 'initial' | 'followup'; confirmed: boolean; setConfirmed: (v: boolean) => void; state: 'idle' | 'sending' | 'done' | 'error'; error: string; onClose: () => void; onSend: () => void }) {
-  return <><div className="sheet-heading"><h3>{phase === 'initial' ? '帮我分开看' : '确认发送这次补答'}</h3><button className="icon-button tiny" onClick={onClose}><Icon name="x" size={18} /></button></div><p className="muted-note">{phase === 'initial' ? '确认后会发送本次原文。' : '确认后会发送本次原文和补答。'}</p><div className="cloud-preview"><small>本次原文</small><p>{text}</p>{phase === 'followup' && <><small className="cloud-sub-label">需要确认的问题</small><p>{question}</p><small className="cloud-sub-label">你的补答</small><p>{reply || '（这次先跳过补答）'}</p></>}</div>{!config.configured ? <div className="cloud-warning">暂时无法发送，可以改用手动整理。</div> : <label className="cloud-confirm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />我确认发送本次原文</label>}{error && <div className="cloud-error">{error}</div>}<div className="cloud-buttons"><button className="secondary-button" onClick={onClose}>取消 / 手动整理</button><Primary disabled={!config.configured || !confirmed || state === 'sending' || (phase === 'followup' && !reply.trim())} onClick={onSend}>{state === 'sending' ? '正在发送…' : '确认发送'}</Primary></div></>;
+function CloudConfirm({ config, text, question, reply, phase, confirmed, setConfirmed, state, error, checking, onRecheck, onClose, onSend }: { config: CloudConfig; text: string; question: string; reply: string; phase: 'initial' | 'followup'; confirmed: boolean; setConfirmed: (v: boolean) => void; state: 'idle' | 'sending' | 'done' | 'error'; error: string; checking: boolean; onRecheck: () => void; onClose: () => void; onSend: () => void }) {
+  return <><div className="sheet-heading"><h3>{phase === 'initial' ? '帮我分开看' : '确认发送这次补答'}</h3><button className="icon-button tiny" onClick={onClose}><Icon name="x" size={18} /></button></div><p className="muted-note">{phase === 'initial' ? '确认后会发送本次原文。' : '确认后会发送本次原文和补答。'}</p><div className="cloud-preview"><small>本次原文</small><p>{text}</p>{phase === 'followup' && <><small className="cloud-sub-label">需要确认的问题</small><p>{question}</p><small className="cloud-sub-label">你的补答</small><p>{reply || '（这次先跳过补答）'}</p></>}</div>{!config.configured ? <div className="cloud-warning">暂时无法发送，可以改用手动整理。<button className="text-button" onClick={onRecheck} disabled={checking}>{checking ? '正在检查…' : '再试一次'}</button></div> : <label className="cloud-confirm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />我确认发送本次原文</label>}{error && <div className="cloud-error">{error}</div>}<div className="cloud-buttons"><button className="secondary-button" onClick={onClose}>取消 / 手动整理</button><Primary disabled={!config.configured || !confirmed || state === 'sending' || (phase === 'followup' && !reply.trim())} onClick={onSend}>{state === 'sending' ? '正在发送…' : '确认发送'}</Primary></div></>;
 }
 
 function FragmentsSheet({ fragments, setFragments, onClose, onConfirm }: { fragments: Fragment[]; setFragments: (f: Fragment[]) => void; onClose: () => void; onConfirm: () => void }) {
@@ -328,7 +328,12 @@ export default function App() {
   const recordsRef = useRef(records);
   const [storageError, setStorageError] = useState<string | null>(initialStorageError);
   const [screen, setScreen] = useState<Screen>(initialScreen);
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => (params.get('theme') as ThemeMode) || (localStorage.getItem('lucid-theme') as ThemeMode) || 'system');
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    const fromUrl = params.get('theme') as ThemeMode | null;
+    if (fromUrl === 'dark' || fromUrl === 'light' || fromUrl === 'system') return fromUrl;
+    try { const stored = localStorage.getItem('lucid-theme'); if (stored === 'dark' || stored === 'light' || stored === 'system') return stored; } catch { /* storage may be unavailable */ }
+    return 'system';
+  });
   const [resolved, setResolved] = useState<'light' | 'dark'>('light');
   const [activeId, setActiveId] = useState<string | null>(null);
   const [inputText, setInputText] = useState('');
@@ -352,7 +357,8 @@ export default function App() {
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [pay, setPay] = useState<'pending' | 'success' | 'failed'>('pending');
   const [cloudConfig, setCloudConfig] = useState<CloudConfig>(() => emptyCloudConfig());
-  const [cloudLoading, setCloudLoading] = useState(true);
+  const [cloudAvailability, setCloudAvailability] = useState<'checking' | 'ready' | 'unavailable'>('checking');
+  const cloudLoading = cloudAvailability === 'checking';
   const [cloudStatus, setCloudStatus] = useState<'idle' | 'sending' | 'done' | 'error'>('idle');
   const [cloudError, setCloudError] = useState('');
   const [cloudConfirmed, setCloudConfirmed] = useState(false);
@@ -374,6 +380,9 @@ export default function App() {
   const cloudConfigRef = useRef<CloudConfig>(cloudConfig);
   const cloudAttemptRef = useRef<{ generation: number; recordId: string; original: string; revision: number; roundId: string; requestID: string; phase: 'initial' | 'followup'; question: string; reply: string; configKey: string; controller: AbortController; cancelled: boolean; timedOut: boolean } | null>(null);
   const cloudGenerationRef = useRef(0);
+  const cloudProbeRef = useRef<{ generation: number; controller: AbortController; promise: Promise<boolean> } | null>(null);
+  const cloudProbeGenerationRef = useRef(0);
+  const cloudProbeStartedAtRef = useRef(0);
   const decisionAbortRef = useRef<AbortController | null>(null);
   const decisionGenerationRef = useRef(0);
   const decisionOptionsRef = useRef<DecisionChoice[]>([]);
@@ -381,6 +390,9 @@ export default function App() {
   const [toast, setToast] = useState<{ text: string; undo?: boolean } | null>(null);
   const [cycle, setCycle] = useState<'month' | 'year'>('month');
   const saveTimer = useRef<number | null>(null);
+  const writeTimer = useRef<number | null>(null);
+  const burstOpen = useRef(false);
+  const dirtyRef = useRef(false);
   const voiceSession = useRef<{ id: string; recordId: string | null; insertAt: number; cancelled: boolean; inserted: boolean; recognition?: any } | null>(null);
 
   useEffect(() => { recordsRef.current = records; }, [records]);
@@ -388,15 +400,77 @@ export default function App() {
   useEffect(() => { inputTextRef.current = inputText; }, [inputText]);
   useEffect(() => { cloudConfigRef.current = cloudConfig; }, [cloudConfig]);
   useEffect(() => { decisionOptionsRef.current = decisionOptions; }, [decisionOptions]);
-  useEffect(() => { const controller = new AbortController(); setCloudLoading(true); loadCloudConfig(controller.signal).then(c => { setCloudConfig(c); setCloudLoading(false); }).catch(() => { setCloudConfig(emptyCloudConfig()); setCloudLoading(false); }); return () => controller.abort(); }, []);
+  useEffect(() => { void checkCloudAvailability({ force: true }); return () => { const probe = cloudProbeRef.current; if (probe) { try { probe.controller.abort(); } catch {} cloudProbeRef.current = null; } }; }, []);
   useEffect(() => { const mq = window.matchMedia('(prefers-color-scheme: dark)'); const sync = () => setResolved(themeMode === 'system' ? (mq.matches ? 'dark' : 'light') : themeMode); sync(); mq.addEventListener?.('change', sync); return () => mq.removeEventListener?.('change', sync); }, [themeMode]);
-  useEffect(() => { document.documentElement.dataset.theme = resolved; localStorage.setItem('lucid-theme', themeMode); }, [resolved, themeMode]);
+  useEffect(() => { document.documentElement.dataset.theme = resolved; try { localStorage.setItem('lucid-theme', themeMode); } catch { /* theme storage is optional */ } }, [resolved, themeMode]);
+  useEffect(() => {
+    const flush = () => { if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; } flushWriteNow(); };
+    const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', onHide);
+    return () => { window.removeEventListener('pagehide', flush); window.removeEventListener('beforeunload', flush); document.removeEventListener('visibilitychange', onHide); };
+  }, []);
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(null), 2800); return () => clearTimeout(id); }, [toast]);
   useEffect(() => { const rid = params.get('record'); if (!rid) return; const rec = recordsRef.current.find(r => r.id === rid); if (rec) loadRecord(rec, false); /* eslint-disable-next-line */ }, []);
   useEffect(() => { const onPop = () => { invalidateCloudAttempt(); const p = new URLSearchParams(window.location.search); const s = p.get('screen') as Screen | null; if (s && screenList.some(x => x.key === s)) setScreen(s); const rid = p.get('record'); if (rid) { const rec = recordsRef.current.find(r => r.id === rid); if (rec) loadRecord(rec, false); } }; window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
 
-  function persist(next: LucidRecord[]) { const ok = writeRecords(next); if (!ok) { setStorageError('本地保存失败，原文仍在当前页面保留。'); setSaveStatus('failed'); } else { setStorageError(null); } return ok; }
-  function commit(id: string | null, patch: Partial<LucidRecord>) { if (!id) return; const next = recordsRef.current.map(r => r.id === id ? { ...r, ...patch, updatedAt: Date.now() } : r); recordsRef.current = next; setRecords(next); persist(next); }
+  const CLOUD_PROBE_COOLDOWN_MS = 6000;
+  function checkCloudAvailability(): Promise<boolean> {
+    const inflight = cloudProbeRef.current;
+    if (inflight) return inflight.promise;
+    if (cloudConfigRef.current.configured) { setCloudAvailability('ready'); return Promise.resolve(true); }
+    if (cloudProbeStartedAtRef.current && Date.now() - cloudProbeStartedAtRef.current < CLOUD_PROBE_COOLDOWN_MS) {
+      return Promise.resolve(false);
+    }
+    const generation = ++cloudProbeGenerationRef.current;
+    const controller = new AbortController();
+    cloudProbeStartedAtRef.current = Date.now();
+    setCloudAvailability('checking');
+    const promise = (async () => {
+      const probe = await probeCloudConfig(controller.signal);
+      if (cloudProbeGenerationRef.current !== generation) return false;
+      cloudProbeRef.current = null;
+      const next = probe.ok ? probe.config : emptyCloudConfig();
+      cloudConfigRef.current = next;
+      setCloudConfig(next);
+      const ready = probe.ok && next.configured;
+      setCloudAvailability(ready ? 'ready' : 'unavailable');
+      return ready;
+    })();
+    cloudProbeRef.current = { generation, controller, promise };
+    return promise;
+  }
+  async function ensureCloudReady() { return checkCloudAvailability(); }
+  function persist(next: LucidRecord[]) { recordsRef.current = next; dirtyRef.current = true; return flushWriteNow(); }
+  function flushRecords(next?: LucidRecord[]) { if (next) { recordsRef.current = next; dirtyRef.current = true; } return flushWriteNow(); }
+  function commit(id: string | null, patch: Partial<LucidRecord>, opts: { coalesce?: boolean } = {}) {
+    if (!id) return;
+    const next = recordsRef.current.map(r => r.id === id ? { ...r, ...patch, updatedAt: Date.now() } : r);
+    recordsRef.current = next; setRecords(next); dirtyRef.current = true;
+    if (opts.coalesce) noteEditWrite(); else persist(next);
+  }
+  function flushWriteNow(): boolean {
+    if (writeTimer.current) { window.clearTimeout(writeTimer.current); writeTimer.current = null; }
+    burstOpen.current = false;
+    if (!dirtyRef.current) { setStorageError(null); return true; }
+    const ok = writeRecords(recordsRef.current);
+    if (ok) { dirtyRef.current = false; setStorageError(null); } else { setStorageError('本地保存失败；原文仍保留在当前页面，可以重试。'); setSaveStatus('failed'); }
+    return ok;
+  }
+  function noteEditWrite() {
+    if (!burstOpen.current) { burstOpen.current = true; flushWriteNow(); burstOpen.current = true; return; }
+    if (writeTimer.current) return;
+    writeTimer.current = window.setTimeout(() => { writeTimer.current = null; flushWriteNow(); }, 260);
+  }
+  function finalizeEditSave(id: string) {
+    const mark = (state: SaveState) => { const next = recordsRef.current.map(r => r.id === id ? { ...r, saveStatus: state } : r); recordsRef.current = next; setRecords(next); dirtyRef.current = true; };
+    mark('saved');
+    const ok = flushWriteNow();
+    if (activeIdRef.current !== id) return;
+    setSaveStatus(ok ? 'saved' : 'failed');
+    if (!ok) mark('failed');
+  }
   function invalidateCloudAttempt() { cloudGenerationRef.current += 1; const attempt = cloudAttemptRef.current; if (attempt) { attempt.cancelled = true; try { attempt.controller.abort(); } catch {} if (cloudAbort.current === attempt.controller) cloudAbort.current = null; } cloudAttemptRef.current = null; }
   function invalidateDecisionAttempt() { decisionGenerationRef.current += 1; const controller = decisionAbortRef.current; if (controller) { try { controller.abort(); } catch {} } decisionAbortRef.current = null; setDecisionLoading(false); }
   function isCurrentAttempt(attempt: NonNullable<typeof cloudAttemptRef.current>) {
@@ -411,10 +485,11 @@ export default function App() {
     const key = [cfg.endpoint, cfg.service, cfg.model, cfg.backendAddress, cfg.configured].join('|');
     return key === attempt.configKey;
   }
-  function ensureActive(text = inputText) { if (activeId) return activeId; if (!text.trim()) return null; const rec = createRecord(text); const next = [...recordsRef.current, rec]; recordsRef.current = next; setRecords(next); setActiveId(rec.id); activeIdRef.current = rec.id; persist(next); return rec.id; }
-  function loadRecord(rec: LucidRecord, navigate = true) { invalidateCloudAttempt(); invalidateDecisionAttempt(); setSheet(null); setActiveId(rec.id); activeIdRef.current = rec.id; setInputText(rec.originalText); inputTextRef.current = rec.originalText; setSelectedType(rec.category); setFragments(rec.fragments || []); setActiveFragmentId(rec.fragments?.[0]?.id || ''); setClarifyAnswer(rec.rounds[rec.rounds.length - 1]?.answer || ''); setHistory(false); setChoice(rec.treatment); setBasisChoice(rec.basis as 'clear' | 'some' | 'unclear' | null); setActionText(rec.actionText); setCloudQuestion(rec.cloudQuestion || ''); setCloudRoundId(rec.cloudRoundID || ''); setCloudRequestID(rec.cloudRequestID || ''); setCloudResult(null); setCloudReviewBack(rec.step === 'cloudReview'); setDecisionOptions([]); setDecisionSelectedId(''); const loadedDecisionOptions = (rec.decision?.options || []).map((o, index) => ({ ...o, id: o.id || `legacy-${index}` })); const loadedSelected = loadedDecisionOptions.find(o => o.id === rec.decision?.selectedId) || loadedDecisionOptions.find(o => o.text === rec.decision?.selected); setDecisionOptions(loadedDecisionOptions); decisionOptionsRef.current = loadedDecisionOptions; setDecisionSelectedId(loadedSelected?.id || ''); setDecisionOriginal(rec.originalText); setSaveStatus(rec.saveStatus); setScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step); if (navigate) pushScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step, rec.id); }
+  function settlePendingWrites() { if (saveTimer.current) { window.clearTimeout(saveTimer.current); saveTimer.current = null; } return flushWriteNow(); }
+  function ensureActive(text = inputText) { if (activeId) return activeId; if (!text.trim()) return null; const rec = createRecord(text); const next = [...recordsRef.current, rec]; recordsRef.current = next; setRecords(next); setActiveId(rec.id); activeIdRef.current = rec.id; dirtyRef.current = true; return rec.id; }
+  function loadRecord(rec: LucidRecord, navigate = true) { settlePendingWrites(); invalidateCloudAttempt(); invalidateDecisionAttempt(); setSheet(null); setActiveId(rec.id); activeIdRef.current = rec.id; setInputText(rec.originalText); inputTextRef.current = rec.originalText; setSelectedType(rec.category); setFragments(rec.fragments || []); setActiveFragmentId(rec.fragments?.[0]?.id || ''); setClarifyAnswer(rec.rounds[rec.rounds.length - 1]?.answer || ''); setHistory(false); setChoice(rec.treatment); setBasisChoice(rec.basis as 'clear' | 'some' | 'unclear' | null); setActionText(rec.actionText); setCloudQuestion(rec.cloudQuestion || ''); setCloudRoundId(rec.cloudRoundID || ''); setCloudRequestID(rec.cloudRequestID || ''); setCloudResult(null); setCloudReviewBack(rec.step === 'cloudReview'); setDecisionOptions([]); setDecisionSelectedId(''); const loadedDecisionOptions = (rec.decision?.options || []).map((o, index) => ({ ...o, id: o.id || `legacy-${index}` })); const loadedSelected = loadedDecisionOptions.find(o => o.id === rec.decision?.selectedId) || loadedDecisionOptions.find(o => o.text === rec.decision?.selected); setDecisionOptions(loadedDecisionOptions); decisionOptionsRef.current = loadedDecisionOptions; setDecisionSelectedId(loadedSelected?.id || ''); setDecisionOriginal(rec.originalText); setSaveStatus(rec.saveStatus); setScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step); if (navigate) pushScreen(rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step, rec.id); }
   function pushScreen(next: Screen, recordId: string | null = activeId) { const url = new URL(window.location.href); url.searchParams.set('screen', next); if (recordId && next !== 'home' && next !== 'review') url.searchParams.set('record', recordId); else url.searchParams.delete('record'); window.history.pushState({ screen: next, recordId }, '', url); setScreen(next); }
-  function go(next: Screen, recordId: string | null = activeId) { invalidateCloudAttempt(); invalidateDecisionAttempt(); setKeyboard(false); setSheet(null); setVoice(null); setScreen(next); pushScreen(next, recordId); }
+  function go(next: Screen, recordId: string | null = activeId) { settlePendingWrites(); invalidateCloudAttempt(); invalidateDecisionAttempt(); setKeyboard(false); setSheet(null); setVoice(null); setScreen(next); pushScreen(next, recordId); }
   function setText(v: string) {
     invalidateCloudAttempt();
     invalidateDecisionAttempt();
@@ -437,9 +512,9 @@ export default function App() {
         patch.basis = null;
         patch.basisByFragment = {};
       }
-      setSaveStatus('saving'); commit(id, patch);
+      setSaveStatus('saving'); commit(id, patch, { coalesce: true });
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
-      saveTimer.current = window.setTimeout(() => { commit(id, { saveStatus: 'saved' }); setSaveStatus('saved'); }, 360);
+      saveTimer.current = window.setTimeout(() => { saveTimer.current = null; finalizeEditSave(id); }, 360);
     }
   }
   function retrySave() { if (activeId) { const ok = persist(recordsRef.current); setSaveStatus(ok ? 'saved' : 'failed'); if (ok) setToast({ text: '已重新保存' }); } }
@@ -562,6 +637,7 @@ export default function App() {
     const id = activeIdRef.current || activeId;
     if (!id) return;
     if (utf16Length(inputText) > MAX_ORIGINAL_UTF16) { setToast({ text: '内容较长，暂时不能自动整理；仍可保存或手动整理。' }); return; }
+    if (!cloudConfigRef.current.configured) { void checkCloudAvailability(); }
     const requestID = makeRequestId('cloud-initial'); const roundID = uid('round');
     setCloudStatus('idle'); setCloudError(''); setCloudConfirmed(false); setCloudDraft({ phase: 'initial', question: '', reply: '' }); setCloudRequestID(requestID); setCloudRoundId(roundID); commit(id, { cloudRequestID: requestID, cloudRoundID: roundID, cloudQuestion: '' }); setSheet('cloud');
   }
@@ -583,8 +659,12 @@ export default function App() {
   async function startTogether() {
     if (isBlank(inputText)) return;
     if (utf16Length(inputText) > MAX_ORIGINAL_UTF16) { setToast({ text: '内容较长，暂时不能自动整理；仍可保存或手动整理。' }); return; }
-    if (cloudLoading) { setToast({ text: '正在准备，请稍候；也可以先手动整理。' }); return; }
     if (cloudConfigRef.current.configured) { if (!activeIdRef.current) ensureActive(inputText); openCloudInitial(); return; }
+    setAnalyzing(true);
+    try {
+      const ready = await ensureCloudReady();
+      if (ready && cloudConfigRef.current.configured) { if (!activeIdRef.current) ensureActive(inputText); openCloudInitial(); return; }
+    } finally { setAnalyzing(false); }
     const id = activeIdRef.current || ensureActive(inputText); if (!id) return;
     const local = await localRuleProvider.classify(inputText);
     const parts = local.fragments.map(f => ({ kind: f.type, quote: f.text, reason: f.explanation || '本地规则建议', source: 'original' as const }));
@@ -607,8 +687,13 @@ export default function App() {
     const id = activeIdRef.current; const original = decisionOriginal || inputText;
     if (!id || !original.trim() || decisionLoading) return;
     if (decisionAbortRef.current) return;
-    if (!cloudConfigRef.current.configured) { setDecisionError('暂时不可用，可手动填写。'); return; }
     if (utf16Length(original) > MAX_ORIGINAL_UTF16) { setDecisionError('内容较长，暂时不能生成候选；仍可手动填写和保存。'); return; }
+    if (!cloudConfigRef.current.configured) {
+      setDecisionLoading(true);
+      try { await ensureCloudReady(); } finally { setDecisionLoading(false); }
+      if (!cloudConfigRef.current.configured) { setDecisionError('暂时不可用，可手动填写。'); return; }
+      if (activeIdRef.current !== id) return;
+    }
     const generation = decisionGenerationRef.current + 1; decisionGenerationRef.current = generation;
     const controller = new AbortController(); decisionAbortRef.current = controller;
     const timeoutMs = Math.max(250, Number((window as any).__LUCID_CLOUD_TIMEOUT_MS || 30000));
@@ -667,14 +752,14 @@ export default function App() {
       {toast && <Toast text={toast.text} undo={toast.undo} onUndo={() => setToast(null)} />}
       {voice && <VoiceSheet state={voice} transcript={voiceTranscript} onClose={cancelVoice} onFinish={finishVoice} onStop={stopVoice} onRetry={startVoice} />}
       <Sheet open={sheet === 'examples'} onClose={closeSheet}><Examples onClose={closeSheet} /></Sheet>
-      <Sheet open={sheet === 'cloud'} onClose={() => { invalidateCloudAttempt(); closeSheet(); }}><CloudConfirm config={cloudConfig} text={inputText} question={cloudDraft.question} reply={cloudDraft.reply} phase={cloudDraft.phase} confirmed={cloudConfirmed} setConfirmed={setCloudConfirmed} state={cloudStatus} error={cloudError} onClose={() => { invalidateCloudAttempt(); closeSheet(); }} onSend={sendCloud} /></Sheet>
+      <Sheet open={sheet === 'cloud'} onClose={() => { invalidateCloudAttempt(); closeSheet(); }}><CloudConfirm config={cloudConfig} text={inputText} question={cloudDraft.question} reply={cloudDraft.reply} phase={cloudDraft.phase} confirmed={cloudConfirmed} setConfirmed={setCloudConfirmed} state={cloudStatus} error={cloudError} checking={cloudLoading} onRecheck={() => { void checkCloudAvailability(); }} onClose={() => { invalidateCloudAttempt(); closeSheet(); }} onSend={sendCloud} /></Sheet>
       <Sheet open={sheet === 'fragments'} onClose={closeSheet}><FragmentsSheet fragments={fragments} setFragments={setFragments} onClose={closeSheet} onConfirm={() => { if (activeId) commit(activeId, { fragments }); setSheet(null); }} /></Sheet>
       <Sheet open={sheet === 'filter'} onClose={closeFilterSheet}><div className="sheet-heading"><h3>筛选</h3><button className="icon-button tiny" onClick={closeFilterSheet}><Icon name="x" size={18} /></button></div><div className="filter-sheet-list">{['全部', '待行动', '晚点再看', '已放下'].map(f => <button key={f} className={'filter-sheet-row ' + (filter === f ? 'selected' : '')} onClick={() => { setFilter(f); closeFilterSheet(); }}><span>{f}</span>{filter === f && <Icon name="check" size={18} />}</button>)}</div></Sheet>
       <Sheet open={sheet === 'appearance'} onClose={closeSheet}><Appearance mode={themeMode} setMode={setThemeMode} onClose={closeSheet} /></Sheet>
       <Sheet open={sheet === 'action'} onClose={closeSheet}>{activeRecord && <ActionSheet record={activeRecord} onClose={closeSheet} onDone={() => { updateAction('done'); setSheet(null); setToast({ text: '行动已完成', undo: true }); }} onCancel={() => { updateAction('cancelled'); setSheet(null); setToast({ text: '行动已取消', undo: true }); }} />}</Sheet>
       <Sheet open={sheet === 'result'} onClose={closeSheet}>{activeRecord && <ResultEditor record={activeRecord} onClose={closeSheet} onSave={result => { commit(activeRecord.id, { result, resultVersion: activeRecord.resultVersion + 1 }); setSheet(null); setToast({ text: '结果已保存' }); }} />}</Sheet>
       <Sheet open={sheet === 'purchase'} onClose={closeSheet}><Purchase state={pay} onClose={closeSheet} onRetry={() => { setPay('pending'); window.setTimeout(() => setPay('success'), 1100); }} onDone={() => { closeSheet(); go('account', null); }} /></Sheet>
-      {analyzing && <div className="loading-overlay"><span className="spinner large" /><p>正在把这段话分一分…</p><small>本地规则分析中；不会伪造 AI 结果。</small></div>}
+      {analyzing && <div className="loading-overlay"><span className="spinner large" /><p>正在整理…</p></div>}
     </div></div>
     {showDev && <aside className="dev-panel"><div className="dev-brand"><span className="dev-dot" />LUCID MOBILE</div><p className="dev-note">React 交互预览 · 390 × 844</p><div className="dev-section"><label>页面</label>{screenList.map(s => <button key={s.key} className={'dev-screen ' + (screen === s.key ? 'active' : '')} onClick={() => go(s.key, s.key === 'home' ? null : activeId)}><span>{s.label}</span><small>{s.note}</small></button>)}</div><div className="dev-section"><label>主题</label><div className="theme-toggle">{(['system', 'light', 'dark'] as ThemeMode[]).map(m => <button key={m} className={themeMode === m ? 'active' : ''} onClick={() => setThemeMode(m)}>{m === 'system' ? '跟随系统' : m === 'light' ? '浅色' : '深色'}</button>)}</div></div><div className="dev-section"><label>状态演示</label><div className="dev-quick"><button onClick={() => { setScreen('plus'); setSheet('purchase'); setPay('failed'); }}>支付失败演示</button><button onClick={() => { setScreen('plus'); setSheet('purchase'); setPay('pending'); }}>支付确认中演示</button></div></div><div className="dev-section"><label>测试案例</label><div className="dev-quick"><button onClick={() => loadCase('刷到别人画得那么好，我练了这么久还是这样，可能真的没天赋。')}>A 自我评价</button><button onClick={() => loadCase('朋友一直没回我消息，是不是觉得我很烦。')}>B 人际关系</button><button onClick={() => loadCase('面试完三天没收到通知，感觉自己应该被淘汰了。')}>C 结果焦虑</button><button onClick={() => loadCase('老师通知我作业需要重新修改，周五之前提交。')}>D 明确事实</button><button onClick={() => loadCase('今天感觉很烦，什么都不想做。')}>E 纯情绪</button><button onClick={() => loadCase('朋友没回消息，老师也没有回复我的作业，我是不是哪里做错了？')}>F 多事件多推测</button><button onClick={() => loadCase('我把新画发给老师，请他给点意见。老师还没有回复。我觉得他是不是嫌我画得差，有点难过。')}>D01 老师未回复</button><button onClick={() => loadCase('老师回复说：“颜色不错，人物右手的比例需要调整。”')}>D02 老师已反馈</button><button onClick={() => loadCase('老师说我的海报有两处影响阅读，我听完挺泄气，觉得整张都没救了。')}>D03 两处反馈</button><button onClick={() => loadCase('会上同事让我补充预算依据。我不生气，也不委屈，就是有点紧张，怕自己解释不清。')}>D04 会议紧张</button></div></div><div className="dev-footer">主题偏好保存在 localStorage。语音使用浏览器真实 SpeechRecognition；无接口时明确提示改用键盘；不模拟成功。</div></aside>}
   </div>;

@@ -49,23 +49,52 @@ export interface CloudResult {
   };
 }
 
-export async function loadCloudConfig(signal?: AbortSignal): Promise<CloudConfig> {
+export const CLOUD_CONFIG_TIMEOUT_MS = 5000;
+
+export interface CloudConfigProbe {
+  ok: boolean;
+  timedOut: boolean;
+  config: CloudConfig;
+}
+
+/**
+ * Read-only availability probe with a finite wait. Never throws: a timeout or
+ * transport failure resolves as `ok: false` so callers can fall back safely and
+ * never send user text on a failed probe.
+ */
+export async function probeCloudConfig(signal?: AbortSignal, timeoutMs = CLOUD_CONFIG_TIMEOUT_MS): Promise<CloudConfigProbe> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const forwardAbort = () => controller.abort();
+  if (signal) { if (signal.aborted) controller.abort(); else signal.addEventListener('abort', forwardAbort); }
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, Math.max(250, timeoutMs));
   try {
-    const res = await fetch('/api/lucid/config', { signal, headers: { accept: 'application/json' } });
-    if (!res.ok) return emptyCloudConfig();
+    const res = await fetch('/api/lucid/config', { signal: controller.signal, headers: { accept: 'application/json' } });
+    if (!res.ok) return { ok: false, timedOut: false, config: emptyCloudConfig() };
     const data = await res.json();
     return {
-      endpoint: '/api/lucid/clarifications',
-      decisionEndpoint: '/api/lucid/decision-options',
-      service: String(data.service || '未配置'),
-      model: String(data.model || '未配置'),
-      backendAddress: String(data.backendAddress || ''),
-      configured: Boolean(data.configured),
-      reason: data.reason ? String(data.reason) : undefined,
+      ok: true,
+      timedOut: false,
+      config: {
+        endpoint: '/api/lucid/clarifications',
+        decisionEndpoint: '/api/lucid/decision-options',
+        service: String(data.service || '未配置'),
+        model: String(data.model || '未配置'),
+        backendAddress: String(data.backendAddress || ''),
+        configured: Boolean(data.configured),
+        reason: data.reason ? String(data.reason) : undefined,
+      },
     };
   } catch {
-    return emptyCloudConfig();
+    return { ok: false, timedOut, config: emptyCloudConfig() };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', forwardAbort);
   }
+}
+
+export async function loadCloudConfig(signal?: AbortSignal): Promise<CloudConfig> {
+  return (await probeCloudConfig(signal)).config;
 }
 
 export class CloudError extends Error {
