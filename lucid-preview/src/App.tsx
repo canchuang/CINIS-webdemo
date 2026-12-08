@@ -257,7 +257,7 @@ function ResultCards({ result, onEditResult }: { result: ReturnType<typeof getRe
     { key: 'summary', label: '小结', icon: 'file' as IconName, text: result.summary, long: true },
   ].filter(card => card.text && card.text.trim());
   if (!cards.length) return <p className="muted-note summary-empty">还没有可展示的确认内容，可以继续补充或再次澄清。</p>;
-  return <div className="result-semantic-list">{cards.map(card => <article key={card.key} className={`semantic-card ${card.key}` + (card.long ? ' long' : '')} role="button" tabIndex={0} aria-label={`编辑${card.label}`} onClick={onEditResult} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEditResult(); } }}><div className="semantic-card-head"><span className="semantic-icon"><Icon name={card.icon} size={18} /></span><span>{card.label}</span>{card.long && <button className="semantic-expand" aria-label={expanded ? '收起小结' : '展开小结'} aria-expanded={expanded} onClick={e => { e.stopPropagation(); setExpanded(v => !v); }}><Icon name={expanded ? 'down' : 'right'} size={16} /></button>}<span className="semantic-edit" aria-hidden="true"><Icon name="pen" size={14} /></span></div><p className={card.long && !expanded ? 'clamped' : ''}>{card.text}</p></article>)}</div>;
+  return <div className="result-semantic-list">{cards.map(card => <article key={card.key} className={`semantic-card ${card.key}` + (card.long ? ' long' : '')} aria-label={card.label}><div className="semantic-card-head"><span className="semantic-icon"><Icon name={card.icon} size={18} /></span><span className="semantic-label">{card.label}</span>{card.long && <button className="semantic-expand" aria-label={expanded ? '收起小结' : '展开小结'} aria-expanded={expanded} onClick={() => setExpanded(v => !v)}><Icon name={expanded ? 'down' : 'right'} size={16} /></button>}<button className="semantic-edit-button" aria-label={`编辑${card.label}`} onClick={onEditResult}><Icon name="pen" size={16} /></button></div><p className={card.long && !expanded ? 'clamped' : ''}>{card.text}</p></article>)}</div>;
 }
 
 function Summary({ record, onBack, onHome, onAgain, onAction, onUndo, onEditResult }: { record: LucidRecord; onBack: () => void; onHome: () => void; onAgain: () => void; onAction: () => void; onUndo: () => void; onEditResult: () => void }) {
@@ -275,10 +275,9 @@ function CloudReview({ record, onBack, onEditResult, onContinue }: { record: Luc
   return <div className="screen"><StatusBar /><Header title="确认这次整理" onBack={onBack} /><div className="scroll-area summary"><div className="summary-status"><span className="mini-tag success">{sourceLabel}</span></div><ResultCards result={result} onEditResult={onEditResult} /><div className="bottom-area"><Primary onClick={onContinue}>确认并收尾</Primary><button className="text-button" onClick={onBack}>返回分一分</button></div></div></div>;
 }
 
-function Review({ records, query, setQuery, filter, setFilter, onOpen, onFilter, onNav, initialScroll }: { records: LucidRecord[]; query: string; setQuery: (v: string) => void; filter: string; setFilter: (v: string) => void; onOpen: (id: string) => void; onFilter: () => void; onNav: (s: Screen) => void; initialScroll?: number }) {
+function Review({ records, query, setQuery, filter, onOpen, onFilter, onNav, initialScroll }: { records: LucidRecord[]; query: string; setQuery: (v: string) => void; filter: string; onOpen: (id: string) => void; onFilter: () => void; onNav: (s: Screen) => void; initialScroll?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (ref.current && initialScroll) ref.current.scrollTop = initialScroll; }, [initialScroll]);
-  const fs = ['全部', '待行动', '晚点再看', '已放下'];
   const shown = records.filter(r => statusFilter(r, filter) && (searchableText(r).includes(query) || tagFor(r).includes(query)));
   return <div className="screen"><StatusBar /><Header title="回看" right={<button className="icon-button filter-icon-button" aria-label={`筛选：${filter}`} aria-haspopup="dialog" onClick={onFilter}><Icon name="list" size={20} />{filter !== '全部' && <span className="filter-dot" />}</button>} /><div className="scroll-area review" ref={ref}><div className="search-box"><Icon name="search" size={18} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索记录" />{query && <button className="icon-button tiny" onClick={() => setQuery('')}><Icon name="x" size={15} /></button>}</div><div className="record-list">{!records.length ? <div className="empty-state"><span className="empty-icon"><Icon name="file" size={25} /></span><h3>还没有记录</h3><p>先去「当下」写一条，或从草稿继续。</p></div> : shown.length ? shown.map(r => <button className="record-card" key={r.id} onClick={() => onOpen(r.id)}><div className="record-head"><span className={'mini-tag ' + (tagFor(r) === '草稿' ? 'saffron' : tagFor(r) === '整理中' ? 'success' : 'linen')}>{tagFor(r)}</span><span>{new Date(r.updatedAt).toLocaleDateString('zh-CN')}</span></div><p>{query ? highlight(getSnippet(r, query), query) : getSnippet(r, '')}</p></button>) : <div className="empty-state"><span className="empty-icon"><Icon name="search" size={25} /></span><h3>{query ? '没有找到记录' : '当前筛选没有记录'}</h3><p>{query ? '换个关键词，或清空搜索再看看。' : '换个筛选条件试试。'}</p></div>}</div></div><BottomNav active="review" onNav={onNav} /></div>;
 }
@@ -524,7 +523,6 @@ export default function App() {
       setToast({ text: '联网整理有一个必要问题，请补答一次' });
       go('clarify', recordId);
     } else {
-      setToast({ text: '联网整理已完成，请先确认结果' });
       go('cloudReview', recordId);
     }
   }
@@ -642,6 +640,7 @@ export default function App() {
   const question = activeRecord ? clarifyQuestion(activeRecord) : '发生了什么，让你这样想？';
   const hasMixed = /[。！？；;]/.test(inputText) && inputText.length > 24;
   const closeSheet = () => setSheet(null);
+  const closeFilterSheet = () => { setSheet(null); window.setTimeout(() => document.querySelector<HTMLButtonElement>('.filter-icon-button')?.focus(), 0); };
   const showDev = params.get('dev') === '1';
   const isPublic = !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
 
@@ -657,7 +656,7 @@ export default function App() {
       {screen === 'cloudReview' && activeRecord && <CloudReview record={activeRecord} onBack={() => go('classify', activeId)} onEditResult={() => setSheet('result')} onContinue={() => { setCloudReviewBack(true); go('settle', activeId); }} />}
       {screen === 'summary' && activeRecord && <Summary record={activeRecord} onBack={backFromSummary} onHome={finishRecord} onAgain={againClarify} onAction={() => setSheet('action')} onUndo={() => updateAction('pending')} onEditResult={() => setSheet('result')} />}
       {screen === 'summary' && !activeRecord && <div className="screen"><StatusBar /><Header title="记录不存在" onBack={() => go('review', null)} /><div className="empty-state" style={{ flex: 1 }}><span className="empty-icon"><Icon name="file" size={25} /></span><h3>找不到这条记录</h3><p>它可能已删除，或链接已经失效。</p><Primary onClick={() => go('review', null)}>回到回看</Primary></div></div>}
-      {screen === 'review' && <Review records={records} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} onOpen={openFromReview} onFilter={() => setSheet('filter')} onNav={s => { if (s === 'home') go('home', null); if (s === 'account') go('account', null); }} initialScroll={reviewScroll} />}
+      {screen === 'review' && <Review records={records} query={query} setQuery={setQuery} filter={filter} onOpen={openFromReview} onFilter={() => setSheet('filter')} onNav={s => { if (s === 'home') go('home', null); if (s === 'account') go('account', null); }} initialScroll={reviewScroll} />}
       {screen === 'account' && <Account onPlus={() => go('plus', null)} onAppearance={() => setSheet('appearance')} onNav={s => go(s, null)} />}
       {screen === 'plus' && <Plus onBack={() => go('account', null)} cycle={cycle} setCycle={setCycle} onBuy={buy} />}
       {toast && <Toast text={toast.text} undo={toast.undo} onUndo={() => setToast(null)} />}
@@ -665,7 +664,7 @@ export default function App() {
       <Sheet open={sheet === 'examples'} onClose={closeSheet}><Examples onClose={closeSheet} /></Sheet>
       <Sheet open={sheet === 'cloud'} onClose={() => { invalidateCloudAttempt(); closeSheet(); }}><CloudConfirm config={cloudConfig} text={inputText} question={cloudDraft.question} reply={cloudDraft.reply} phase={cloudDraft.phase} confirmed={cloudConfirmed} setConfirmed={setCloudConfirmed} state={cloudStatus} error={cloudError} onClose={() => { invalidateCloudAttempt(); closeSheet(); }} onSend={sendCloud} /></Sheet>
       <Sheet open={sheet === 'fragments'} onClose={closeSheet}><FragmentsSheet fragments={fragments} setFragments={setFragments} onClose={closeSheet} onConfirm={() => { if (activeId) commit(activeId, { fragments }); setSheet(null); }} /></Sheet>
-      <Sheet open={sheet === 'filter'} onClose={closeSheet}><div className="sheet-heading"><h3>筛选</h3><button className="icon-button tiny" onClick={closeSheet}><Icon name="x" size={18} /></button></div><div className="filter-sheet-list">{['全部', '待行动', '晚点再看', '已放下'].map(f => <button key={f} className={'filter-sheet-row ' + (filter === f ? 'selected' : '')} onClick={() => { setFilter(f); closeSheet(); }}><span>{f}</span>{filter === f && <Icon name="check" size={18} />}</button>)}</div></Sheet>
+      <Sheet open={sheet === 'filter'} onClose={closeFilterSheet}><div className="sheet-heading"><h3>筛选</h3><button className="icon-button tiny" onClick={closeFilterSheet}><Icon name="x" size={18} /></button></div><div className="filter-sheet-list">{['全部', '待行动', '晚点再看', '已放下'].map(f => <button key={f} className={'filter-sheet-row ' + (filter === f ? 'selected' : '')} onClick={() => { setFilter(f); closeFilterSheet(); }}><span>{f}</span>{filter === f && <Icon name="check" size={18} />}</button>)}</div></Sheet>
       <Sheet open={sheet === 'appearance'} onClose={closeSheet}><Appearance mode={themeMode} setMode={setThemeMode} onClose={closeSheet} /></Sheet>
       <Sheet open={sheet === 'action'} onClose={closeSheet}>{activeRecord && <ActionSheet record={activeRecord} onClose={closeSheet} onDone={() => { updateAction('done'); setSheet(null); setToast({ text: '行动已完成', undo: true }); }} onCancel={() => { updateAction('cancelled'); setSheet(null); setToast({ text: '行动已取消', undo: true }); }} />}</Sheet>
       <Sheet open={sheet === 'result'} onClose={closeSheet}>{activeRecord && <ResultEditor record={activeRecord} onClose={closeSheet} onSave={result => { commit(activeRecord.id, { result, resultVersion: activeRecord.resultVersion + 1 }); setSheet(null); setToast({ text: '结果已保存' }); }} />}</Sheet>

@@ -160,7 +160,7 @@ p, h1, h2, h3, .draft-card p, .record-card p, .sentence-card p, .summary-desc, .
 .result-row > span { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
 .result-row > p { margin: 0; font-size: 14px; line-height: 1.65; }
 .result-semantic-list { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 18px; }
-.semantic-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; cursor: pointer; box-shadow: 0 2px 8px rgba(30, 40, 34, .025); }
+.semantic-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; cursor: default; box-shadow: 0 2px 8px rgba(30, 40, 34, .025); }
 .semantic-card:focus-visible { outline: 2px solid var(--pine); outline-offset: 2px; }
 .semantic-card-head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .05em; margin-bottom: 7px; }
 .semantic-icon { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: var(--mint); color: var(--pine); }
@@ -170,9 +170,10 @@ p, h1, h2, h3, .draft-card p, .record-card p, .sentence-card p, .summary-desc, .
 .semantic-card.summary .semantic-icon { background: #E9F2F7; color: #47718C; }
 .semantic-card p { margin: 0; font-size: 14px; line-height: 1.68; overflow-wrap: anywhere; }
 .semantic-card p.clamped { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.semantic-expand { border: 0; background: transparent; color: var(--muted); width: 32px; height: 32px; display: grid; place-items: center; margin-left: auto; }
-.semantic-edit { margin-left: auto; color: var(--muted); display: grid; place-items: center; }
-.semantic-card.long .semantic-edit { margin-left: 4px; }
+.semantic-label { flex: 0 0 auto; }
+.semantic-expand { border: 0; background: transparent; color: var(--muted); width: 44px; height: 44px; display: grid; place-items: center; margin-left: auto; border-radius: 10px; }
+.semantic-edit-button { border: 0; background: transparent; color: var(--muted); width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; }
+.semantic-expand:focus-visible, .semantic-edit-button:focus-visible { outline: 2px solid var(--pine); outline-offset: -2px; }
 .semantic-card:active { border-color: var(--pine); }
 .summary { max-width: 760px; margin-left: auto; margin-right: auto; width: 100%; }
 .scroll-area .bottom-area { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; }
