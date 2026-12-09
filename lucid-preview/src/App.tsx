@@ -74,30 +74,99 @@ function Icon({ name, size = 20, stroke = 'currentColor' }: { name: IconName; si
   return <svg {...a}>{p[name]}</svg>;
 }
 
-function StatusGlyph({ name, size }: { name: keyof typeof STATUS_ICONS; size: number }) { const icon = STATUS_ICONS[name]; return <svg width={size} height={size} viewBox={icon.viewBox} fill="currentColor" aria-hidden="true" focusable="false"><path d={icon.path} /></svg>; }
-function StatusBar() { return <div className="statusbar"><span>9:41</span><div className="status-icons" aria-hidden="true"><StatusGlyph name="cell" size={16} /><StatusGlyph name="wifi" size={16} /><StatusGlyph name="battery" size={17} /></div></div>; }
+// Normal use is a real responsive page. The device frame, mock status bar and
+// mock keyboard only exist for an explicit showcase mode (?demo=1).
+const DEMO_MODE = (() => { try { return new URLSearchParams(window.location.search).get('demo') === '1'; } catch { return false; } })();
 
+function StatusGlyph({ name, size }: { name: keyof typeof STATUS_ICONS; size: number }) { const icon = STATUS_ICONS[name]; return <svg width={size} height={size} viewBox={icon.viewBox} fill="currentColor" aria-hidden="true" focusable="false"><path d={icon.path} /></svg>; }
+function StatusBar() { if (!DEMO_MODE) return null; return <div className="statusbar" aria-hidden="true"><span>9:41</span><div className="status-icons"><StatusGlyph name="cell" size={16} /><StatusGlyph name="wifi" size={16} /><StatusGlyph name="battery" size={17} /></div></div>; }
+
+const NAV_TABS: { key: Screen; label: string; icon: IconName }[] = [
+  { key: 'home', label: '当下', icon: 'dot' },
+  { key: 'review', label: '回看', icon: 'clock' },
+  { key: 'account', label: '账户', icon: 'user' },
+];
 function BottomNav({ active, onNav }: { active: Screen; onNav: (s: Screen) => void }) {
-  const tabs = [{ key: 'home' as Screen, label: '当下', icon: 'dot' as IconName }, { key: 'review' as Screen, label: '回看', icon: 'clock' as IconName }, { key: 'account' as Screen, label: '账户', icon: 'user' as IconName }];
-  const listRef = useRef<HTMLDivElement>(null);
-  const [indicator, setIndicator] = useState({ x: 0, width: 0 });
-  const [popping, setPopping] = useState(false);
-  const popTimer = useRef<number | null>(null);
-  const measure = useCallback(() => { const el = listRef.current?.querySelector<HTMLElement>(`[data-tab="${active}"]`); if (el) setIndicator({ x: el.offsetLeft, width: el.offsetWidth }); }, [active]);
-  useEffect(() => { measure(); const id = window.setTimeout(measure, 80); window.addEventListener('resize', measure, { passive: true }); return () => { window.clearTimeout(id); window.removeEventListener('resize', measure); }; }, [measure]);
-  const select = (key: Screen) => { if (key === active) return; setPopping(false); if (popTimer.current) window.clearTimeout(popTimer.current); requestAnimationFrame(() => { setPopping(true); popTimer.current = window.setTimeout(() => setPopping(false), 740); }); onNav(key); };
-  return <nav className="bottom-nav" aria-label="主导航"><div className="nav-list" ref={listRef}><span className={'nav-indicator ' + (popping ? 'pop' : '')} style={{ transform: `translate3d(${indicator.x}px, 0, 0)`, width: indicator.width || undefined }} aria-hidden="true" />{tabs.map(t => <button key={t.key} data-tab={t.key} aria-label={t.label} className={'nav-item ' + (active === t.key ? 'active' : '')} onClick={() => select(t.key)}><Icon name={t.icon} size={19} /></button>)}</div></nav>;
+  const select = (key: Screen) => { if (key === active) return; onNav(key); };
+  return <nav className="bottom-nav" aria-label="主导航"><div className="nav-list">{NAV_TABS.map(t => <button key={t.key} data-tab={t.key} aria-current={active === t.key ? 'page' : undefined} className={'nav-item ' + (active === t.key ? 'active' : '')} onClick={() => select(t.key)}><Icon name={t.icon} size={19} /><span className="nav-label">{t.label}</span></button>)}</div></nav>;
 }
 
 function Header({ title, onBack, right }: { title: string; onBack?: () => void; right?: ReactNode }) { return <div className="app-header"><div className="header-side">{onBack && <button className="icon-button" onClick={onBack} aria-label="返回"><Icon name="back" size={22} /></button>}</div><div className="header-title">{title}</div><div className="header-side right">{right || null}</div></div>; }
 function Primary({ children, disabled, onClick }: { children: ReactNode; disabled?: boolean; onClick?: () => void }) { return <button className="primary-button" disabled={disabled} onClick={onClick}>{children}</button>; }
-function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) { useEffect(() => { if (!open) return; const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; document.addEventListener('keydown', onKey); return () => document.removeEventListener('keydown', onKey); }, [open, onClose]); if (!open) return null; return <div className="sheet-layer"><button className="sheet-backdrop" aria-label="关闭" onClick={onClose} /><section className="bottom-sheet" role="dialog" aria-modal="true"><div className="sheet-handle" />{children}</section></div>; }
+function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+  const panelRef = useRef<HTMLElement | null>(null);
+  const restoreRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    restoreRef.current = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    const focusables = () => Array.from(panel?.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), summary, [tabindex]:not([tabindex="-1"])') || []);
+    const first = focusables()[0];
+    if (first) first.focus(); else panel?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); onClose(); return; }
+      if (event.key !== 'Tab') return;
+      const items = focusables();
+      if (!items.length) return;
+      const firstEl = items[0]; const lastEl = items[items.length - 1];
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (event.shiftKey && (activeEl === firstEl || !panel?.contains(activeEl))) { event.preventDefault(); lastEl.focus(); }
+      else if (!event.shiftKey && activeEl === lastEl) { event.preventDefault(); firstEl.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); const back = restoreRef.current; if (back && typeof back.focus === 'function') { try { back.focus(); } catch { /* ignore */ } } };
+  }, [open, onClose]);
+  if (!open) return null;
+  return <div className="sheet-layer"><button className="sheet-backdrop" aria-label="关闭" onClick={onClose} /><section ref={panelRef} tabIndex={-1} className="bottom-sheet" role="dialog" aria-modal="true"><div className="sheet-handle" />{children}</section></div>;
+}
 function Toast({ text, undo, onUndo }: { text: string; undo?: boolean; onUndo?: () => void }) { return <div className="toast"><span>{text}</span>{undo && <button onClick={onUndo}>撤销</button>}</div>; }
 function Keyboard({ onKey }: { onKey: (k: string) => void }) { const rows = [['Q','W','E','R','T','Y','U','I','O','P'],['A','S','D','F','G','H','J','K','L'],['Z','X','C','V','B','N','M','⌫']]; return <div className="keyboard-dock" aria-hidden="true"><div className="keyboard-caption">模拟键盘</div>{rows.map((r, i) => <div className="key-row" key={i}>{r.map(k => <button key={k} onClick={() => onKey(k)}>{k}</button>)}</div>)}<div className="key-row"><button onClick={() => onKey(' ')}>空格</button></div></div>; }
 function TypeCard({ type, selected, onClick }: { type: TypeKey; selected: boolean; onClick: () => void }) { const m = typeMeta[type]; return <button className={'type-card ' + (selected ? 'selected' : '')} onClick={onClick} style={{ '--type': m.color, '--type-soft': m.soft } as CSSProperties}><span className="type-icon" style={{ color: m.color, background: m.soft }}><Icon name={m.icon} size={21} /></span><span className="type-copy"><strong>{m.label}</strong><small>{m.sub}</small></span><span className={'radio-dot ' + (selected ? 'checked' : '')} style={selected ? { background: m.color, borderColor: m.color } : {}}>{selected && <Icon name="check" size={13} stroke="#fff" />}</span></button>; }
 
-function Home({ drafts, onWrite, onSpeak, onContinue, onViewAll, onExample, onNav }: { drafts: LucidRecord[]; onWrite: () => void; onSpeak: () => void; onContinue: (id: string) => void; onViewAll: () => void; onExample: () => void; onNav: (s: Screen) => void }) {
-  return <div className="screen home-screen"><StatusBar /><div className="brand-row"><span className="brand">LUCID</span></div><div className="home-content">{drafts.length ? <><div className="home-hero"><h1>此刻，<br />什么让你有点挂心？</h1><p>想到什么，就先记下来。</p></div><div className="draft-list">{drafts.slice(0, 1).map(r => <button className="draft-card" key={r.id} onClick={() => onContinue(r.id)}><div className="draft-meta"><span className={'mini-tag ' + (r.status === 'organizing' ? 'success' : 'saffron')}>{r.status === 'organizing' ? '整理中' : '草稿'}</span><span>{new Date(r.updatedAt).toLocaleDateString('zh-CN')}</span></div><p>{r.originalText}</p></button>)}{drafts.length > 1 && <button className="text-button subtle all-drafts-link" onClick={onViewAll}>查看全部草稿 · {drafts.length} 条</button>}</div><div className="home-actions"><button className="soft-action" onClick={onWrite}><Icon name="pen" size={19} />写下来</button><button className="soft-action" onClick={onSpeak}><Icon name="mic" size={19} />说一句</button></div></> : <><div className="home-hero centered"><span className="home-mark"><Icon name="spark" size={27} /></span><h1>此刻，<br />什么让你有点挂心？</h1><p>想到什么，就先记下来。</p></div><div className="home-actions stacked"><Primary onClick={onWrite}><Icon name="pen" size={20} />写下来</Primary><button className="secondary-button" onClick={onSpeak}><Icon name="mic" size={20} />说一句</button></div></>}<button className="text-button example-link" onClick={onExample}>先试试一个例子</button></div><BottomNav active="home" onNav={onNav} /></div>;
+function SaveHint({ status, text, onRetry }: { status: SaveState; text: string; onRetry: () => void }) {
+  if (!text.trim()) return <span className="save-status idle">还没写</span>;
+  if (status === 'saving') return <span className="save-status saving"><span className="spinner" />正在保存…</span>;
+  if (status === 'failed') return <button className="save-status failed" onClick={onRetry}><Icon name="rotate" size={14} />保存失败，点此重试</button>;
+  return <span className="save-status saved"><Icon name="check" size={14} />已保存</span>;
+}
+
+function Home({ drafts, text, setText, status, onTogether, onSave, onOrganize, onDecision, onMic, onRetry, onContinue, onViewAll, onExample, onNav }: { drafts: LucidRecord[]; text: string; setText: (v: string) => void; status: SaveState; onTogether: () => void; onSave: () => void; onOrganize: () => void; onDecision: () => void; onMic: () => void; onRetry: () => void; onContinue: (id: string) => void; onViewAll: () => void; onExample: () => void; onNav: (s: Screen) => void }) {
+  const areaRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { const el = areaRef.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 340) + 'px'; }, [text]);
+  const over = text.length > MAX_ORIGINAL_UTF16;
+  return <div className="screen home-screen"><div className="page">
+    <header className="brand-row"><span className="brand">LUCID</span><span className="brand-note">把混在一起的想法，分开看</span></header>
+    <div className="home-content">
+      <div className="home-hero">
+        <h1>此刻，什么让你有点挂心？</h1>
+        <p>写下来就好。不点发送，不会送到任何地方。</p>
+      </div>
+      <div className="composer">
+        <label className="sr-only" htmlFor="lucid-compose">现在想理一理的事</label>
+        <textarea id="lucid-compose" ref={areaRef} value={text} onChange={e => setText(e.target.value)} placeholder="想到什么，就先写下来。" aria-describedby="lucid-compose-meta" />
+        <div className="composer-footer" id="lucid-compose-meta">
+          <SaveHint status={status} text={text} onRetry={onRetry} />
+          <span className={'count' + (over ? ' over-limit' : '')}>{text.length}/{MAX_ORIGINAL_UTF16}</span>
+        </div>
+      </div>
+      <div className="composer-actions">
+        <Primary disabled={isBlank(text)} onClick={onTogether}>陪你理理</Primary>
+        <button className="secondary-button" onClick={onSave} disabled={!text.trim()}>先存着</button>
+        <button className="icon-button" aria-label="语音输入" onClick={onMic}><Icon name="mic" size={20} /></button>
+      </div>
+      <div className="secondary-actions">
+        <button className="text-button" onClick={onOrganize} disabled={isBlank(text)}>手动整理</button>
+        <span className="dot-sep" aria-hidden="true">·</span>
+        <button className="text-button" onClick={onDecision} disabled={isBlank(text)}>做个选择</button>
+      </div>
+      {drafts.length > 0 && <section className="draft-section" aria-labelledby="drafts-title">
+        <div className="section-head"><h2 id="drafts-title">继续上次</h2>{drafts.length > 3 && <button className="text-button subtle" onClick={onViewAll}>全部 {drafts.length} 条</button>}</div>
+        <div className="draft-list">{drafts.slice(0, 3).map(r => <button className="draft-card" key={r.id} onClick={() => onContinue(r.id)}><div className="draft-meta"><span className={'mini-tag ' + (r.status === 'organizing' ? 'success' : 'saffron')}>{r.status === 'organizing' ? '整理中' : '草稿'}</span><span>{new Date(r.updatedAt).toLocaleDateString('zh-CN')}</span></div><p>{getSnippet(r, '')}</p></button>)}</div>
+      </section>}
+      <button className="text-button example-link" onClick={onExample}>先试试一个例子</button>
+    </div>
+    <BottomNav active="home" onNav={onNav} />
+  </div></div>;
 }
 
 function InputScreen({ text, setText, status, onBack, onSave, onOrganize, onTogether, onDecision, onMic, keyboard, setKeyboard, onRetry }: { text: string; setText: (v: string) => void; status: SaveState; onBack: () => void; onSave: () => void; onOrganize: () => void; onTogether: () => void; onDecision: () => void; onMic: () => void; keyboard: boolean; setKeyboard: (v: boolean) => void; onRetry: () => void }) {
@@ -229,6 +298,139 @@ function FragmentClassifyV3({ text, replyText = '', fragments, setFragments, onB
     return <div className="segmented-text">{nodes}</div>;
   };
   return <div className="screen"><StatusBar /><Header title="分一分" onBack={onBack} right={<button className="text-button" onClick={onExamples}>看例子</button>} /><div className="scroll-area classify"><h2 className="question compact">我们分开看看。</h2><p className="muted-note frame-note">这些是这段记录里可以分别看见的部分；点击任意片段可以调整分类。</p>{groups.map(group => <section className="fragment-group" key={group.type}><div className="fragment-group-title"><span className="type-dot" style={{ background: typeMeta[group.type].color }} />{typeMeta[group.type].label}<small>{group.items.length} 段 · {group.items.every(i => i.source === 'cloud') ? '建议结果' : group.items.every(i => i.source === 'manual') ? '手动整理' : '基础整理'}</small></div>{group.items.map(f => <button key={f.id} className={'fragment-line ' + (f.confirmation === 'uncertain' ? 'uncertain' : '')} onClick={() => setEditingId(f.id)}><span>{f.text}</span>{f.confirmation === 'uncertain' && <small>待确认</small>}</button>)}</section>)}<div className="cloud-entry-row"><button className="cloud-entry" onClick={onCloud}><Icon name="spark" size={16} />帮我分开看</button></div><div className="original-toggle-row"><button className="text-button" onClick={() => setShowOriginal(v => !v)}>{showOriginal ? '收起原文' : '查看原文'} <Icon name={showOriginal ? 'down' : 'right'} size={16} /></button></div>{showOriginal && <div className="sentence-card original-panel"><span className="eyebrow">完整原文</span>{renderOriginal()}{renderReply() && <><span className="eyebrow reply-eyebrow">补答</span>{renderReply()}</>}</div>}<div className="bottom-area"><Primary disabled={!fragments.length} onClick={onContinue}>继续理一理</Primary></div></div><Sheet open={!!editing} onClose={() => setEditingId(null)}>{editing && <><div className="sheet-heading"><h3>调整这段</h3><button className="icon-button tiny" onClick={() => setEditingId(null)}><Icon name="x" size={18} /></button></div><div className="fragment-edit-text">{editing.text}</div><div className="fragment-edit-types">{(Object.keys(typeMeta) as TypeKey[]).map(t => <button key={t} className={'fragment-edit-type ' + (editing.type === t ? 'selected' : '')} onClick={() => update(editing.id, { type: t, confirmation: 'confirmed' })} style={editing.type === t ? { borderColor: typeMeta[t].color, background: typeMeta[t].soft, color: typeMeta[t].color } : {}}><span className="type-dot" style={{ background: typeMeta[t].color }} />{typeMeta[t].label}</button>)}</div>{editing.suggestedType && editing.suggestedType !== editing.type && !dismissed[editing.id] && <div className="classification-explain warning"><p>{mismatchWarning(editing.suggestedType, editing.type)}</p><div className="warning-actions"><button onClick={() => update(editing.id, { type: editing.suggestedType, confirmation: 'confirmed' })}>调整分类</button><button onClick={() => setDismissed(v => ({ ...v, [editing.id]: true }))}>保留我的选择</button></div></div>}{(!editing.suggestedType || editing.suggestedType === editing.type || dismissed[editing.id]) && <div className="classification-explain">{explainFor(editing.type, editing.text)}</div>}<div className="fragment-more"><button onClick={() => split(editing.id)}>拆分</button><button onClick={() => merge(editing.id)}>合并下一条</button><button onClick={() => update(editing.id, { confirmation: 'uncertain' })}>标记待确认</button></div><Primary onClick={() => setEditingId(null)}>确认</Primary></>}</Sheet></div>;
+}
+
+type LocatedRange = { start: number; end: number };
+
+// A fragment is only highlighted when its text can be located byte-for-byte.
+// Duplicate quotes are accepted only when the stored offsets still match;
+// otherwise the fragment degrades to a plain quote in the notes list.
+function locateFragment(container: string, f: Fragment): LocatedRange | null {
+  if (!container || !f.text) return null;
+  const { sourceStart: start, sourceEnd: end } = f;
+  if (Number.isInteger(start) && Number.isInteger(end) && end > start && container.slice(start, end) === f.text) return { start, end };
+  const first = container.indexOf(f.text);
+  if (first < 0) return null;
+  const second = container.indexOf(f.text, first + 1);
+  if (second >= 0) return null;
+  return { start: first, end: first + f.text.length };
+}
+function splitSourceRows(container: string): LocatedRange[] {
+  const rows: LocatedRange[] = [];
+  let start = 0;
+  for (let i = 0; i < container.length; i += 1) {
+    if ('。！？!?\n'.includes(container[i])) { rows.push({ start, end: i + 1 }); start = i + 1; }
+  }
+  if (start < container.length) rows.push({ start, end: container.length });
+  return rows.length ? rows : [{ start: 0, end: Math.max(1, container.length) }];
+}
+function fragmentStateLabel(f: Fragment) {
+  if (f.source === 'manual') return '你改写的';
+  if (f.confirmation === 'uncertain') return '待核对';
+  if (f.confirmation === 'confirmed') return '你确认的';
+  return f.source === 'cloud' ? '系统建议' : '基础建议';
+}
+
+function AnnotateScreen({ text, replyText = '', fragments, setFragments, onBack, onContinue, onCloud, onExamples }: { text: string; replyText?: string; fragments: Fragment[]; setFragments: (fragments: Fragment[]) => void; onBack: () => void; onContinue: () => void; onCloud: () => void; onExamples: () => void }) {
+  const original = fragments.filter(f => f.origin !== 'reply');
+  const reply = fragments.filter(f => f.origin === 'reply');
+  const [activeId, setActiveId] = useState<string>(fragments[0]?.id || '');
+  const [dismissed, setDismissed] = useState<Record<string, boolean>>({});
+  const order = [...original, ...(replyText ? reply : [])];
+  const active = order.find(f => f.id === activeId) || order[0] || null;
+  const ranges = new Map<string, LocatedRange>();
+  original.forEach(f => { const hit = locateFragment(text, f); if (hit) ranges.set(f.id, hit); });
+  if (replyText) reply.forEach(f => { const hit = locateFragment(replyText, f); if (hit) ranges.set(f.id, hit); });
+  const update = (id: string, patch: Partial<Fragment>) => setFragments(fragments.map(f => f.id === id ? { ...f, ...patch, source: 'manual', confirmation: 'confirmed' } : f));
+  const markUncertain = (id: string) => setFragments(fragments.map(f => f.id === id ? { ...f, confirmation: 'uncertain' } : f));
+  const split = (id: string) => {
+    const i = fragments.findIndex(f => f.id === id); const f = fragments[i]; if (!f || f.text.length < 6) return;
+    const cutIndex = f.text.search(/[，,]/);
+    const cut = cutIndex > 0 ? cutIndex + 1 : Math.floor(f.text.length / 2);
+    const leftText = f.text.slice(0, cut).trim(); const rightText = f.text.slice(cut).trim(); if (!leftText || !rightText) return;
+    const left: Fragment = { ...f, id: f.id + 'a', text: leftText, sourceEnd: f.sourceStart + leftText.length, source: 'manual', confirmed: true, confirmation: 'confirmed' };
+    const right: Fragment = { ...f, id: f.id + 'b', text: rightText, sourceStart: f.sourceStart + leftText.length, source: 'manual', confirmed: true, confirmation: 'confirmed' };
+    setFragments([...fragments.slice(0, i), left, right, ...fragments.slice(i + 1)]); setActiveId(left.id);
+  };
+  const mergeNext = (id: string) => {
+    const i = fragments.findIndex(f => f.id === id); const f = fragments[i]; const next = fragments[i + 1]; if (!f || !next || f.origin !== next.origin) return;
+    const merged: Fragment = { ...f, id: f.id + 'm', text: (f.text + next.text).trim(), sourceEnd: next.sourceEnd, source: 'manual', confirmed: true, confirmation: 'confirmed' };
+    setFragments([...fragments.slice(0, i), merged, ...fragments.slice(i + 2)]); setActiveId(merged.id);
+  };
+  const pick = (id: string) => {
+    setActiveId(id);
+    const el = document.getElementById('mark-' + id);
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  const renderSource = (container: string, list: Fragment[]) => {
+    const located = list.filter(f => ranges.has(f.id)).map(f => ({ f, hit: ranges.get(f.id) as LocatedRange })).sort((a, b) => a.hit.start - b.hit.start);
+    return <div className="source-rows">{splitSourceRows(container).map((row, ri) => {
+      const inRow = located.filter(m => m.hit.start < row.end && m.hit.end > row.start);
+      const nodes: ReactNode[] = []; let cursor = row.start;
+      inRow.forEach((m, i) => {
+        const s = Math.max(m.hit.start, row.start); const e = Math.min(m.hit.end, row.end);
+        if (s > cursor) nodes.push(<span key={'g' + ri + '-' + i}>{container.slice(cursor, s)}</span>);
+        const meta = typeMeta[m.f.type];
+        const isActive = active?.id === m.f.id;
+        nodes.push(<button key={m.f.id + '-' + ri} id={'mark-' + m.f.id} type="button" className={'mark' + (isActive ? ' active' : '') + (m.f.confirmation === 'uncertain' ? ' uncertain' : '')} onClick={() => setActiveId(m.f.id)} aria-pressed={isActive} aria-label={`${meta.label}：${m.f.text}`} style={{ '--seg': meta.soft, '--seg-ink': meta.color } as CSSProperties}>{container.slice(s, e)}<sup className="mark-tag" aria-hidden="true">{meta.label}</sup></button>);
+        cursor = e;
+      });
+      if (cursor < row.end) nodes.push(<span key={'t' + ri}>{container.slice(cursor, row.end)}</span>);
+      const activeInRow = active && inRow.some(m => m.f.id === active.id);
+      return <div className="source-row" key={ri}>
+        <p className="source-line">{nodes}</p>
+        {activeInRow && active && <div className="inline-note">{renderNote(active, true)}</div>}
+      </div>;
+    })}</div>;
+  };
+  const renderNote = (f: Fragment, inline = false) => {
+    const meta = typeMeta[f.type];
+    const locatedHere = ranges.has(f.id);
+    const warning = f.suggestedType && f.suggestedType !== f.type ? mismatchWarning(f.suggestedType, f.type) : '';
+    return <>
+      <div className="note-head">
+        <span className="note-type" style={{ color: meta.color, background: meta.soft }}>{meta.label}</span>
+        <span className={'note-state' + (f.confirmation === 'uncertain' ? ' uncertain' : '')}>{fragmentStateLabel(f)}</span>
+        {!locatedHere && <span className="note-state muted">引用</span>}
+      </div>
+      <p className="note-quote">“{f.text}”</p>
+      {active?.id === f.id && <div className="note-editor">
+        <div className="type-chips" role="group" aria-label="调整这段的分类">
+          {(Object.keys(typeMeta) as TypeKey[]).map(t => <button key={t} type="button" className={'type-chip ' + (f.type === t ? 'selected' : '')} onClick={() => update(f.id, { type: t })} style={f.type === t ? { background: typeMeta[t].soft, color: typeMeta[t].color, borderColor: typeMeta[t].color } : {}}>{typeMeta[t].label}</button>)}
+        </div>
+        <div className="note-actions">
+          <button type="button" className="text-button" onClick={() => markUncertain(f.id)}>暂不确定</button>
+          <details className="note-more"><summary className="text-button">更多</summary><div className="note-more-body">
+            <button type="button" className="text-button" onClick={() => split(f.id)}>拆分这段</button>
+            <button type="button" className="text-button" onClick={() => mergeNext(f.id)}>与下一段合并</button>
+          </div></details>
+        </div>
+        {warning && !dismissed[f.id] && <div className="note-warning"><p>{warning}</p><div className="note-warning-actions"><button type="button" className="text-button" onClick={() => { if (f.suggestedType) update(f.id, { type: f.suggestedType }); setDismissed(v => ({ ...v, [f.id]: true })); }}>换成建议的分类</button><button type="button" className="text-button" onClick={() => setDismissed(v => ({ ...v, [f.id]: true }))}>保留我的选择</button></div></div>}
+        <p className="note-explain">{explainFor(f.type, f.text)}</p>
+      </div>}
+      {inline && !locatedHere && <p className="note-hint">这一句在原文里无法可靠定位，只作为引用显示。</p>}
+    </>;
+  };
+  return <div className="screen annotate-screen">
+    <Header title="分开看" onBack={onBack} right={<button type="button" className="text-button" onClick={onExamples}>看例子</button>} />
+    <div className="annotate-layout">
+      <section className="source-panel" aria-label="你的原话">
+        <div className="panel-head"><span className="eyebrow">你的原话</span><span className="muted-note">{original.length} 处批注</span></div>
+        <div className="split-line" aria-hidden="true" />
+        {original.length ? renderSource(text, original) : <p className="source-line plain">{text}</p>}
+        {replyText && reply.length > 0 && <div className="reply-block"><div className="panel-head"><span className="eyebrow">你的补答</span><span className="muted-note">与原文分开</span></div>{renderSource(replyText, reply)}</div>}
+        <p className="legend">颜色只是提示，文字标签才是分类。批注仍是建议，确认前不算定论。</p>
+      </section>
+      <aside className="notes-panel" aria-label="批注列表">
+        <div className="panel-head"><span className="eyebrow">批注</span><button type="button" className="text-button" onClick={onCloud}>帮我分开看</button></div>
+        <p className="mobile-hint">点原文里的标记，可以展开对应批注。</p>
+        {order.length ? <ol className="notes-list">{order.map(f => <li key={f.id} className={'note' + (active?.id === f.id ? ' active' : '') + (ranges.has(f.id) ? '' : ' quote-only')}>
+          <button type="button" className="note-jump" onClick={() => pick(f.id)} aria-expanded={active?.id === f.id}>{renderNote(f)}</button>
+        </li>)}</ol> : <p className="muted-note">这段里还没有可以分开的部分。</p>}
+      </aside>
+    </div>
+    <div className="bottom-area"><Primary disabled={!fragments.length} onClick={onContinue}>继续理一理</Primary></div>
+  </div>;
 }
 
 function BasisScreen({ state, guessText, setState, onBack, onContinue }: { state: 'clear' | 'some' | 'unclear' | null; guessText?: string; setState: (v: 'clear' | 'some' | 'unclear') => void; onBack: () => void; onContinue: () => void }) {
@@ -571,6 +773,13 @@ export default function App() {
   function retrySave() { if (activeId) { const ok = persist(recordsRef.current); setSaveStatus(ok ? 'saved' : 'failed'); if (ok) setToast({ text: '已重新保存' }); } }
   function updateFragments(next: Fragment[]) { invalidateCloudAttempt(); setFragments(next); if (activeIdRef.current) { const rec = recordsRef.current.find(r => r.id === activeIdRef.current); commit(activeIdRef.current, { fragments: next, category: next[0]?.type || rec?.category || null, categoryConfirmed: true, status: 'organizing', step: 'classify' }); } }
   function openNew(kind: 'text' | 'voice') { const current = activeId ? recordsRef.current.find(r => r.id === activeId) : null; if (current && current.status !== 'settled' && inputText.trim()) commit(activeId, { originalText: inputText, status: 'draft', step: 'input', saveStatus: 'saved' }); setActiveId(null); activeIdRef.current = null; setInputText(''); inputTextRef.current = ''; setSelectedType(null); setClarifyAnswer(''); setChoice(null); setActionText(''); setSaveStatus('saved'); setCloudQuestion(''); setCloudRoundId(''); setCloudRequestID(''); setCloudResult(null); setCloudReviewBack(false); go('input', null); if (kind === 'voice') window.setTimeout(startVoice, 260); }
+  function saveDraftHome() {
+    if (!inputText.trim()) return;
+    const id = activeId || ensureActive(inputText);
+    const ok = commit(id, { originalText: inputText, status: 'draft', step: 'input', saveStatus: 'saved' });
+    if (!ok) { setToast({ text: '没能保存，请再试一次' }); return; }
+    setActiveId(null); activeIdRef.current = null; setInputText(''); inputTextRef.current = ''; setSaveStatus('saved'); setToast({ text: '已存为草稿' });
+  }
   function saveExit() {
     if (inputText.trim()) {
       const id = activeId || ensureActive(inputText);
@@ -724,7 +933,10 @@ export default function App() {
     // id changed from null to a new id.
     const expectedId = activeIdRef.current || ensureActive(original);
     if (!expectedId) return;
-    const stillCurrent = () => inputOpRef.current === op && inputTextRef.current === original && activeIdRef.current === expectedId && screenRef.current === 'input';
+    // The composer lives on both the home page and the editor, so either screen
+    // counts as "still where the user started".
+    const onWritingScreen = () => screenRef.current === 'input' || screenRef.current === 'home';
+    const stillCurrent = () => inputOpRef.current === op && inputTextRef.current === original && activeIdRef.current === expectedId && onWritingScreen();
     if (!stillCurrent()) return;
     if (cloudConfigRef.current.configured) { openCloudInitial(); return; }
     // A read-only availability probe is already running: do not make the user
@@ -805,12 +1017,12 @@ export default function App() {
   const showDev = import.meta.env.DEV;
   const isPublic = !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
 
-  return <div className="app-viewport">
-    <div className={'phone ' + (keyboard ? 'keyboard-open' : '')}><div className="phone-inner">
-      {screen === 'home' && <Home drafts={drafts} onWrite={() => openNew('text')} onSpeak={() => openNew('voice')} onContinue={id => { const rec = recordsRef.current.find(r => r.id === id); if (rec) loadRecord(rec); }} onViewAll={() => go('review', null)} onExample={openExample} onNav={s => { if (s === 'review') go('review', null); else if (s === 'account') go('account', null); }} />}
-      {screen === 'input' && <InputScreen text={inputText} setText={setText} status={saveStatus} onBack={saveExit} onSave={saveExit} onOrganize={organize} onTogether={startTogether} onDecision={startDecision} onMic={startVoice} keyboard={keyboard} setKeyboard={setKeyboard} onRetry={retrySave} />}
+  return <div className={'app-viewport' + (DEMO_MODE ? ' demo' : '')}>
+    <div className={DEMO_MODE ? ('phone ' + (keyboard ? 'keyboard-open' : '')) : 'app-frame'}><div className={DEMO_MODE ? 'phone-inner' : 'app-frame-inner'}>
+      {screen === 'home' && <Home drafts={drafts} text={inputText} setText={setText} status={saveStatus} onTogether={startTogether} onSave={saveDraftHome} onOrganize={organize} onDecision={startDecision} onMic={startVoice} onRetry={retrySave} onContinue={id => { const rec = recordsRef.current.find(r => r.id === id); if (rec) loadRecord(rec); }} onViewAll={() => go('review', null)} onExample={openExample} onNav={s => { if (s === 'review') go('review', null); else if (s === 'account') go('account', null); }} />}
+      {screen === 'input' && <InputScreen text={inputText} setText={setText} status={saveStatus} onBack={saveExit} onSave={saveExit} onOrganize={organize} onTogether={startTogether} onDecision={startDecision} onMic={startVoice} keyboard={DEMO_MODE && keyboard} setKeyboard={setKeyboard} onRetry={retrySave} />}
       {screen === 'decision' && <DecisionScreen original={decisionOriginal || inputText} options={decisionOptions} selectedId={decisionSelectedId} setSelectedId={setDecisionSelectedId} setOptions={updateDecisionOptions} loading={decisionLoading} error={decisionError} sourceLabel={decisionSourceLabel} onBack={() => go('input', activeId)} onGenerate={generateDecision} onSave={saveDecision} cloudConfigured={cloudConfig.configured} lengthError={utf16Length(decisionOriginal || inputText) > MAX_ORIGINAL_UTF16 ? '内容较长，暂时不能生成候选；仍可手动填写和保存。' : ''} />}
-      {screen === 'classify' && <FragmentClassifyV3 text={inputText} replyText={activeRecord?.rounds?.[activeRecord.rounds.length - 1]?.answer || ''} fragments={fragments} setFragments={updateFragments} onBack={() => go('input', activeId)} onContinue={continueClassify} onExamples={() => setSheet('examples')} onCloud={openCloudInitial} />}
+      {screen === 'classify' && <AnnotateScreen text={inputText} replyText={activeRecord?.rounds?.[activeRecord.rounds.length - 1]?.answer || ''} fragments={fragments} setFragments={updateFragments} onBack={() => go('input', activeId)} onContinue={continueClassify} onExamples={() => setSheet('examples')} onCloud={openCloudInitial} />}
       {screen === 'clarify' && <Clarify question={cloudQuestion || question} answer={clarifyAnswer} setAnswer={v => { setClarifyAnswer(v); if (activeId) commit(activeId, { step: 'clarify' }); }} rounds={activeRecord?.rounds || []} history={history} setHistory={setHistory} onBack={() => go('classify', activeId)} onSubmit={() => cloudQuestion ? openCloudFollowup() : submitClarify(false)} onSkip={() => cloudQuestion ? skipCloudFollowup() : submitClarify(true)} />}
       {screen === 'basis' && <BasisScreen state={basisChoice} guessText={fragments.find(f => f.type === 'guess')?.text} setState={v => { setBasisChoice(v); if (activeRecord) commit(activeRecord.id, { basis: v }); }} onBack={() => go('clarify', activeId)} onContinue={() => continueBasis(basisChoice || 'unclear')} />}
       {screen === 'settle' && <Settle choice={choice} setChoice={v => { setChoice(v); if (v === 'action' && !actionText && activeRecord?.suggestedAction) setActionText(activeRecord.suggestedAction); if (activeId) commit(activeId, { treatment: v, step: 'settle' }); }} actionText={actionText} setActionText={setActionText} onBack={() => go(cloudReviewBack ? 'cloudReview' : activeRecord?.basis ? 'basis' : 'clarify', activeId)} onContinue={continueSettle} onSaveLater={saveLater} originalText={activeRecord?.originalText || inputText} basis={basisChoice} />}
