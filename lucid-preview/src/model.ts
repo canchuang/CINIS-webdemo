@@ -65,6 +65,7 @@ export interface LucidRecord {
   rounds: ClarificationRound[];
   result: Result;
   resultVersion: number;
+  resultEdited?: boolean;
   treatment: SummaryKind | null;
   actionText: string;
   actionStatus: ActionStatus;

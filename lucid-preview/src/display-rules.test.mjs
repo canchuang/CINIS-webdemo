@@ -1,0 +1,3 @@
+import {test} from 'node:test'; import assert from 'node:assert/strict'; import {shouldShowField} from './display-rules.mjs';
+test('empty fields absent; exact meta hidden only before editing',()=>{assert.equal(shouldShowField('guess','  '),false); assert.equal(shouldShowField('guess','用户没有说明自己如何理解对方未回复的原因。'),false);assert.equal(shouldShowField('guess','用户没有说明自己如何理解对方未回复的原因。',true),true);});
+test('meaningful uncertainty and mixed content remain intact',()=>{assert.equal(shouldShowField('unknown','还不知道对方为什么没回。'),true);assert.equal(shouldShowField('unknown','资料里还没有提及对方的想法，但对方明确拒绝了。'),true);});

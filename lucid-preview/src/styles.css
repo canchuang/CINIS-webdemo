@@ -508,3 +508,9 @@ p, h1, h2, h3, .draft-card p, .record-card p, .sentence-card p, .summary-desc, .
   .phone { width: 100vw; height: 100dvh; border-radius: 0; border: 0; box-shadow: none; }
   .dev-panel { display: none; }
 }
+
+/* Readable result hierarchy. */
+.semantic-label { font-size: 18px; font-weight: 700; line-height: 1.2; color: var(--ink); }
+.semantic-card p { font-size: 15px; }
+.scroll-area.summary:has(.bottom-area) { padding-bottom: 140px; }
+.scroll-area.summary .bottom-area { background: var(--paper); border-top: 1px solid var(--line); }
