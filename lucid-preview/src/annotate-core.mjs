@@ -51,17 +51,23 @@ export function splitRows(container) {
  * - the concatenated segment text always equals `container`
  */
 export function layoutSource(container, fragments) {
-  const ordered = [...fragments].sort((a, b) => (a.sourceStart || 0) - (b.sourceStart || 0) || String(a.id).localeCompare(String(b.id)));
-  const claimed = [];
-  const placed = [];
+  const resolved = [];
   const unplaceable = [];
-  for (const fragment of ordered) {
+  for (const fragment of fragments) {
     const range = findRange(container, fragment);
     if (!range) { unplaceable.push(fragment.id); continue; }
-    const overlaps = claimed.some(r => range.start < r.end && range.end > r.start);
-    if (overlaps) { unplaceable.push(fragment.id); continue; }
-    claimed.push(range);
-    placed.push({ id: fragment.id, start: range.start, end: range.end });
+    resolved.push({ id: fragment.id, start: range.start, end: range.end });
+  }
+  // Stored offsets can be stale or in the wrong order, so the resolved
+  // character range is the only reliable ordering. Sort before laying out,
+  // otherwise the cursor can move backwards and repeat source text.
+  resolved.sort((a, b) => a.start - b.start || a.end - b.end || String(a.id).localeCompare(String(b.id)));
+  const placed = [];
+  let claimedEnd = -1;
+  for (const item of resolved) {
+    if (item.start < claimedEnd) { unplaceable.push(item.id); continue; }
+    placed.push(item);
+    claimedEnd = item.end;
   }
   const hostRow = new Map();
   const rows = splitRows(container).map((row, index) => {
@@ -103,13 +109,21 @@ export function splitFragment(container, fragment) {
   return [left, right];
 }
 
-// Merge two adjacent fragments of the same source. Overlap or a gap that would
-// swallow unrelated text is refused instead of guessed.
+// Only whitespace and plain separators may sit between two merged fragments.
+// Anything else means there is unselected text in between and merging would
+// silently pull it into the user's own sentence.
+const SAFE_GAP = /^[\s，。；、！？：,.!?;:·…—\-]*$/;
+
+// Merge two adjacent fragments of the same source. Overlap, or a gap that
+// holds unselected text, is refused instead of guessed. Callers must also make
+// sure both fragments come from the same origin (original vs. reply).
 export function mergeFragments(container, a, b) {
   const ra = findRange(container, a);
   const rb = findRange(container, b);
   if (!ra || !rb) return null;
   if (rb.start < ra.end) return null;
+  const gap = container.slice(ra.end, rb.start);
+  if (!SAFE_GAP.test(gap)) return null;
   const merged = trimRange(container, ra.start, rb.end);
   if (!merged.text) return null;
   return merged;

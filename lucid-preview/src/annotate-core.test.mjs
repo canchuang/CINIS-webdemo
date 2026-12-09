@@ -86,7 +86,63 @@ test('mergeFragments refuses overlap and merges adjacent slices exactly', () => 
   assert.equal(overlap, null);
 });
 
-test('splitRows keeps sentence boundaries and never loses text', () => {
+test('layoutSource orders by resolved range even when stored offsets are shuffled', () => {
+  const text = '前后两句都能唯一找到。但旧偏移已经乱了。';
+  const late = '但旧偏移已经乱了';
+  const early = '前后两句都能唯一找到';
+  // Deliberately wrong ordering and stale offsets: both still resolve uniquely.
+  const fragments = [
+    f('late', late, 0, 3),
+    f('early', early, 0, 2),
+  ];
+  const { rows, placed, unplaceable } = layoutSource(text, fragments);
+  assert.deepEqual(unplaceable, []);
+  assert.deepEqual(placed.map(p => p.id), ['early', 'late']);
+  assert.ok(placed[0].start < placed[1].start, 'resolved order must be ascending');
+  const joined = rows.map(r => r.segments.map(s => s.text).join('')).join('');
+  assert.equal(joined, text);
+  // every segment is also non-overlapping and contiguous
+  const flat = rows.flatMap(r => r.segments);
+  for (let i = 1; i < flat.length; i += 1) assert.equal(flat[i].start, flat[i - 1].end);
+});
+
+test('layoutSource still degrades conflicts after reordering', () => {
+  const text = '甲乙丙丁戊己';
+  const fragments = [
+    f('b', '乙丙丁', 2, 5),
+    f('a', '甲乙丙丁', 0, 4),
+    f('c', '戊己', 4, 6),
+  ];
+  const { placed, unplaceable, rows } = layoutSource(text, fragments);
+  assert.deepEqual(placed.map(p => p.id), ['a', 'c']);
+  assert.deepEqual(unplaceable, ['b']);
+  assert.equal(rows.map(r => r.segments.map(s => s.text).join('')).join(''), text);
+});
+
+test('mergeFragments refuses a gap that contains unselected text', () => {
+  const text = '他两小时没回复，中间还有一句无关的话，我很不安。';
+  const a = { text: '他两小时没回复', sourceStart: 0, sourceEnd: 7 };
+  const b = { text: '我很不安', sourceStart: 18, sourceEnd: 22 };
+  assert.equal(mergeFragments(text, a, b), null);
+});
+
+test('mergeFragments allows a whitespace or punctuation gap', () => {
+  const text = '他两小时没回复，我很不安。';
+  const a = { text: '他两小时没回复', sourceStart: 0, sourceEnd: 7 };
+  const b = { text: '我很不安', sourceStart: 8, sourceEnd: 12 };
+  const merged = mergeFragments(text, a, b);
+  assert.ok(merged);
+  assert.equal(merged.text, '他两小时没回复，我很不安');
+  assert.equal(text.slice(merged.start, merged.end), merged.text);
+
+  const spaced = '前一句  后一句';
+  const s1 = { text: '前一句', sourceStart: 0, sourceEnd: 3 };
+  const s2 = { text: '后一句', sourceStart: 5, sourceEnd: 8 };
+  const mergedSpace = mergeFragments(spaced, s1, s2);
+  assert.ok(mergedSpace);
+  assert.equal(spaced.slice(mergedSpace.start, mergedSpace.end), mergedSpace.text);
+});
+  test('splitRows keeps sentence boundaries and never loses text', () => {
   const text = '第一句。第二句！第三句？尾巴';
   const rows = splitRows(text);
   assert.equal(rows.map(r => text.slice(r.start, r.end)).join(''), text);
