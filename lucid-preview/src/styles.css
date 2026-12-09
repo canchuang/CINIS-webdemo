@@ -670,6 +670,10 @@ p, h1, h2, h3, .draft-card p, .record-card p, .sentence-card p, .summary-desc, .
 .note.quote-only { border-style: dashed; }
 .note-jump { display: block; width: 100%; border: 0; background: transparent; text-align: left; padding: 12px 14px; min-height: 44px; }
 .note-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.note-summary { display: block; }
+.note-jump .note-quote { display: block; }
+.locate-status { margin: 0 0 8px; font-size: 12px; line-height: 1.5; color: var(--mint-ink); min-height: 18px; }
+.locate-status:empty { display: none; }
 .note-type { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
 .note-state { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 7px; }
 .note-state.uncertain { border-style: dashed; color: var(--danger); }
