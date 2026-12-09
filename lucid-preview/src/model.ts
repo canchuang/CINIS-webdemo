@@ -65,6 +65,8 @@ export interface LucidRecord {
   rounds: ClarificationRound[];
   result: Result;
   resultVersion: number;
+  /** True once the user saved their own edit; display filters never touch it. */
+  resultEdited?: boolean;
   treatment: SummaryKind | null;
   actionText: string;
   actionStatus: ActionStatus;

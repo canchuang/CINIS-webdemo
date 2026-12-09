@@ -180,15 +180,18 @@ p, h1, h2, h3, .draft-card p, .record-card p, .sentence-card p, .summary-desc, .
 .result-semantic-list { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 18px; }
 .semantic-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; cursor: default; box-shadow: 0 2px 8px rgba(30, 40, 34, .025); }
 .semantic-card:focus-visible { outline: 2px solid var(--pine); outline-offset: 2px; }
-.semantic-card-head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .05em; margin-bottom: 7px; }
+.semantic-card-head { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .02em; margin-bottom: 8px; }
 .semantic-icon { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: var(--mint); color: var(--pine); }
 .semantic-card.feeling .semantic-icon { background: #F7EAF0; color: #A55E72; }
 .semantic-card.guess .semantic-icon { background: #EEEAF5; color: #6F6591; }
 .semantic-card.unknown .semantic-icon { background: #F3EEE2; color: #7A6B4E; }
 .semantic-card.summary .semantic-icon { background: #E9F2F7; color: #47718C; }
-.semantic-card p { margin: 0; font-size: 14px; line-height: 1.68; overflow-wrap: anywhere; }
+.semantic-card p { margin: 0; font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
 .semantic-card p.clamped { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.semantic-label { flex: 0 0 auto; }
+.semantic-label { flex: 0 0 auto; margin-right: auto; font-size: 18px; font-weight: 700; line-height: 1.2; letter-spacing: .01em; color: var(--ink); }
+.summary-neutral { margin: 10px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.summary-empty-block { margin: 18px 0 22px; }
+.summary-empty-block .summary-neutral { margin: 0 0 6px; font-size: 14px; color: var(--ink); }
 .semantic-expand { border: 0; background: transparent; color: var(--muted); width: 44px; height: 44px; display: grid; place-items: center; margin-left: auto; border-radius: 10px; }
 .semantic-edit-button { border: 0; background: transparent; color: var(--muted); width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; }
 .semantic-expand:focus-visible, .semantic-edit-button:focus-visible { outline: 2px solid var(--pine); outline-offset: -2px; }
