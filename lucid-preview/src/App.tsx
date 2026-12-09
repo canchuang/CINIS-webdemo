@@ -5,7 +5,7 @@ import {
   type LucidRecord, type Screen, type TypeKey, type SummaryKind, type Step, type SaveState, type Fragment, type ClarificationRound,
 } from './model';
 import { localRuleProvider, mismatchWarning, explainFor } from './classification';
-import { probeCloudConfig, callCloud, callDecisionOptions, partsToFragments, emptyCloudConfig, CloudError, type CloudConfig, type CloudResult } from './cloud';
+import { probeCloudConfig, callCloud, callDecisionOptions, partsToFragments, emptyCloudConfig, primeService, CloudError, type CloudConfig, type CloudResult } from './cloud';
 import { MAX_ORIGINAL_UTF16, utf16Length, mergeDecisionOptions, selectedDecisionText } from './decision-core.mjs';
 import { STATUS_ICONS } from './status-icons';
 
@@ -543,6 +543,7 @@ export default function App() {
     inputOpRef.current += 1;
     invalidateCloudAttempt();
     invalidateDecisionAttempt();
+    if (v.trim()) primeService();
     const changed = v !== inputText;
     setInputText(v); inputTextRef.current = v;
     const id = activeIdRef.current || (v.trim() ? ensureActive(v) : null);
@@ -711,7 +712,7 @@ export default function App() {
     commit(activeId, { rounds, cloudQuestion: '', step: 'cloudReview' });
     setCloudQuestion(''); setCloudReviewBack(true); go('cloudReview', activeId);
   }
-  function loadCase(text: string) { invalidateCloudAttempt(); setSheet(null); setActiveId(null); activeIdRef.current = null; setInputText(text); inputTextRef.current = text; setFragments([]); setSelectedType(null); setSaveStatus('saved'); setScreen('input'); pushScreen('input', null); }
+  function loadCase(text: string) { if (text.trim()) primeService(); invalidateCloudAttempt(); setSheet(null); setActiveId(null); activeIdRef.current = null; setInputText(text); inputTextRef.current = text; setFragments([]); setSelectedType(null); setSaveStatus('saved'); setScreen('input'); pushScreen('input', null); }
   function openExample() { loadCase('我把新画发给老师，请他给点意见。老师还没有回复。我觉得他是不是嫌我画得差，有点难过。'); setToast({ text: '已填入示例，可以修改后再开始' }); }
   async function startTogether() {
     if (isBlank(inputText)) return;

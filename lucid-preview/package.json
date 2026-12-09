@@ -10,7 +10,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "local": "node server/proxy.mjs",
     "mock": "node server/mock-backend.mjs",
-    "test": "node --test server/proxy.test.mjs src/cloud-core.test.mjs src/decision-core.test.mjs"
+    "test": "node --test server/proxy.test.mjs src/cloud-core.test.mjs src/decision-core.test.mjs netlify/functions/lucid-proxy.test.mjs"
   },
   "dependencies": {
     "react": "^19.1.0",

@@ -51,6 +51,43 @@ export interface CloudResult {
 
 export const CLOUD_CONFIG_TIMEOUT_MS = 5000;
 
+const PREPARE_STORAGE_KEY = 'lucid-prepare-at';
+const PREPARE_COOLDOWN_MS = 30 * 60 * 1000;
+const PREPARE_CLIENT_TIMEOUT_MS = 6000;
+let prepareStarted = false;
+
+/**
+ * Best-effort warm-up: asks the same-origin proxy to hit the service health
+ * endpoint once, so the wait can overlap with the user writing.
+ *
+ * - fire-and-forget: never awaited, so it cannot block input or sending
+ * - bounded: aborts after 6s and always clears its timer
+ * - at most one attempt per page session (module flag) and one per 30 min per tab
+ *   (sessionStorage is per-tab, so separate tabs each attempt once)
+ * - sends no user text; failures (including 404 on an older deployment) are silent
+ * - success only means the health endpoint answered, not that the model is ready
+ */
+export function primeService(): void {
+  if (prepareStarted) return;
+  prepareStarted = true;
+  try {
+    const last = Number(sessionStorage.getItem(PREPARE_STORAGE_KEY) || 0);
+    if (Number.isFinite(last) && last && Date.now() - last < PREPARE_COOLDOWN_MS) return;
+    sessionStorage.setItem(PREPARE_STORAGE_KEY, String(Date.now()));
+  } catch { /* storage may be unavailable */ }
+  let controller: AbortController | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const clear = () => { if (timer !== null) { clearTimeout(timer); timer = null; } };
+  try {
+    controller = new AbortController();
+    timer = setTimeout(() => { try { controller?.abort(); } catch { /* ignore */ } }, PREPARE_CLIENT_TIMEOUT_MS);
+    void fetch('/api/lucid/prepare', { method: 'GET', cache: 'no-store', credentials: 'same-origin', keepalive: true, signal: controller.signal })
+      .then(() => undefined)
+      .catch(() => undefined)
+      .finally(clear);
+  } catch { clear(); /* warm-up is best-effort */ }
+}
+
 export interface CloudConfigProbe {
   ok: boolean;
   timedOut: boolean;
