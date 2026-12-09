@@ -197,8 +197,8 @@ p, h1, h2, h3, .draft-card p, .record-card p, .sentence-card p, .summary-desc, .
 .semantic-expand:focus-visible, .semantic-edit-button:focus-visible { outline: 2px solid var(--pine); outline-offset: -2px; }
 .semantic-card:active { border-color: var(--pine); }
 .summary { max-width: 760px; margin-left: auto; margin-right: auto; width: 100%; }
-.scroll-area .bottom-area { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; }
-.scroll-area:has(.bottom-area) { padding-bottom: 112px; }
+.scroll-area .bottom-area { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; background: var(--paper); border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+.scroll-area:has(.bottom-area) { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
 .summary-title { font-size: 24px; letter-spacing: -.03em; margin: 18px 0 0; }
 .filter-icon-button { position: relative; width: 44px; height: 44px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--muted); }
 .filter-icon-button:focus-visible { outline: 2px solid var(--pine); outline-offset: 2px; }
