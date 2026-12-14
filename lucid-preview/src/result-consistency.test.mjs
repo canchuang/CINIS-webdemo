@@ -56,3 +56,34 @@ test('hand-written fields survive a stale re-derive', () => {
   });
   assert.equal(getResult(rec).summary, '我今晚先放下，明天再问一句。');
 });
+
+test('stale keeps a meaningful stored unknown that does not conflict with the correction', () => {
+  const rec = baseRecord({ resultStale: true });
+  assert.equal(getResult(rec).unknown, '她是否读过消息');
+});
+
+test('a manual clear of unknown stays cleared in stale mode', () => {
+  const rec = baseRecord({ resultStale: true, resultManual: { unknown: '' } });
+  assert.equal(getResult(rec).unknown, '');
+});
+
+test('clearing every field by hand does not fall back to fragment text', () => {
+  const rec = baseRecord({
+    resultEdited: true,
+    result: { known: '', interpretation: '', unknown: '', feeling: '', summary: '' },
+    resultManual: { known: '', interpretation: '', unknown: '', feeling: '', summary: '' },
+  });
+  const r = getResult(rec);
+  assert.equal(r.known, '');
+  assert.equal(r.interpretation, '');
+  assert.equal(r.unknown, '');
+  assert.equal(r.feeling, '');
+  assert.equal(r.summary, '');
+});
+
+test('a hand-written field overrides the model text, including an empty value', () => {
+  const rec = baseRecord({ resultEdited: true, resultManual: { summary: '我自己的小结', feeling: '' } });
+  const r = getResult(rec);
+  assert.equal(r.summary, '我自己的小结');
+  assert.equal(r.feeling, '');
+});

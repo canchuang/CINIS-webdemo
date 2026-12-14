@@ -71,6 +71,8 @@ export interface LucidRecord {
   resultStale?: boolean;
   /** Fields the user wrote by hand; kept through a stale re-derive. */
   resultManual?: Partial<Result>;
+  /** A short note the user added later (补记) on a saved record. */
+  note?: string;
   treatment: SummaryKind | null;
   actionText: string;
   actionStatus: ActionStatus;
@@ -292,21 +294,28 @@ export function getResult(record: LucidRecord): Result {
     }
   }
   const stored = record.result || emptyResult();
+  const manual = record.resultManual || {};
+  const manualKeys = Object.keys(manual) as (keyof Result)[];
+  const edited = record.resultEdited === true || manualKeys.length > 0;
   // The classification changed after this result was written, so the stored
   // wording may now contradict the user's own correction. Show what the
-  // fragments actually say (plus anything the user wrote by hand) and leave the
-  // model summary empty; never keep a conclusion the user has just denied.
+  // fragments actually say, keep a meaningful unknown that does not derive
+  // from a fragment type, and never keep a conclusion the user has denied.
   if (record.resultStale) {
-    const manual = record.resultManual || {};
-    return {
-      known: manual.known ?? base.known,
-      interpretation: manual.interpretation ?? base.interpretation,
-      unknown: manual.unknown ?? base.unknown,
-      feeling: manual.feeling ?? base.feeling,
-      summary: manual.summary ?? '',
+    const out: Result = {
+      known: base.known,
+      interpretation: base.interpretation,
+      unknown: stored.unknown || base.unknown,
+      feeling: base.feeling,
+      summary: '',
     };
+    for (const k of manualKeys) (out as any)[k] = (manual as any)[k];
+    return out;
   }
-  return Object.values(stored).some(Boolean) ? { ...base, ...stored } : base;
+  // A user edit (even one that cleared every field) is authoritative: do not
+  // fall back to the fragment-derived text just because all fields are empty.
+  if (Object.values(stored).some(Boolean) || edited) return { ...base, ...stored, ...manual };
+  return base;
 }
 
 export function isBlank(text: string) {
