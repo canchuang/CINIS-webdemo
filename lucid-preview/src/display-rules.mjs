@@ -34,9 +34,20 @@ const META_PATTERNS = [
   /^(目前|现在)?(还|仍)?(不|无法)确定[。！？]?$/,
 ];
 
+// Exact sentences that were already accepted on the released summary build.
+// Kept as a fixed list so behaviour matches what users saw in production.
+const ACCEPTED_META = new Set([
+  '用户没有说明自己如何理解这件事。',
+  '用户没有说明自己如何理解对方未回复的原因。',
+  '目前用户尚未说明自己对这次未回复的理解，只是提供了一般回复节奏作参照。',
+  '先保留原样更稳妥。',
+  '目前确定的是，资料里还没有提及，先保留原样更稳妥。',
+]);
+
 export function isMetaCommentary(value) {
   const text = normalizeField(value);
   if (!text) return false;
+  if (ACCEPTED_META.has(text)) return true;
   return META_PATTERNS.some(re => re.test(text));
 }
 

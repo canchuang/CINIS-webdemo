@@ -67,6 +67,8 @@ export interface LucidRecord {
   resultVersion: number;
   /** True once the user saved their own edit; display filters never touch it. */
   resultEdited?: boolean;
+  /** True when the classification changed after a result was stored. */
+  resultStale?: boolean;
   treatment: SummaryKind | null;
   actionText: string;
   actionStatus: ActionStatus;
@@ -282,6 +284,13 @@ export function getResult(record: LucidRecord): Result {
     else base.known = last.answer;
   }
   const stored = record.result || emptyResult();
+  // The classification changed after this result was written, so the stored
+  // wording may now contradict the user's own correction. Show what the
+  // fragments actually say and leave the summary empty for the user to write;
+  // never keep a conclusion the user has just denied.
+  if (record.resultStale) {
+    return { known: base.known, interpretation: base.interpretation, unknown: base.unknown, feeling: base.feeling, summary: '' };
+  }
   return Object.values(stored).some(Boolean) ? { ...base, ...stored } : base;
 }
 
