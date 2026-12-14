@@ -440,7 +440,8 @@ p, h1, h2, h3, .draft-card p, .record-card p, .sentence-card p, .summary-desc, .
 .sheet-heading h3 { font-size: 19px; margin: 0; letter-spacing: -.03em; }
 .sheet-links { display: flex; justify-content: space-between; padding-top: 12px; }
 .sheet-links button { border: 0; background: transparent; color: var(--muted); font-size: 12px; padding: 8px 2px; }
-.toast { position: absolute; left: 20px; right: 20px; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 40; background: var(--ink); color: var(--paper); border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+.toast { position: absolute; left: 16px; right: 16px; top: calc(58px + env(safe-area-inset-top)); bottom: auto; z-index: 40; background: var(--ink); color: var(--paper); border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; line-height: 1.45; word-break: break-word; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+@media (max-width: 360px) { .toast { left: 10px; right: 10px; padding: 10px 12px; } }
 .loading-overlay { position: absolute; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: color-mix(in srgb, var(--paper) 90%, transparent); backdrop-filter: blur(5px); color: var(--ink); }
 .loading-overlay p { font-size: 15px; font-weight: 700; margin: 0; }
 .loading-overlay small { font-size: 11px; color: var(--muted); }
