@@ -109,17 +109,19 @@ export async function probeCloudConfig(signal?: AbortSignal, timeoutMs = CLOUD_C
     const res = await fetch('/api/lucid/config', { signal: controller.signal, headers: { accept: 'application/json' } });
     if (!res.ok) return { ok: false, timedOut: false, config: emptyCloudConfig() };
     const data = await res.json();
+    const safe = data && typeof data === 'object' ? data : {};
     return {
       ok: true,
       timedOut: false,
       config: {
         endpoint: '/api/lucid/clarifications',
         decisionEndpoint: '/api/lucid/decision-options',
-        service: String(data.service || '未配置'),
-        model: String(data.model || '未配置'),
-        backendAddress: String(data.backendAddress || ''),
-        configured: Boolean(data.configured),
-        reason: data.reason ? String(data.reason) : undefined,
+        service: String(safe.service || '未配置'),
+        model: String(safe.model || '未配置'),
+        backendAddress: String(safe.backendAddress || ''),
+        // Strict boolean only: a truthy string must never count as configured.
+        configured: safe.configured === true,
+        reason: safe.reason ? String(safe.reason) : undefined,
       },
     };
   } catch {

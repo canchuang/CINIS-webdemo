@@ -65,7 +65,16 @@ export interface LucidRecord {
   rounds: ClarificationRound[];
   result: Result;
   resultVersion: number;
+  /** True once the user saved their own edit; display filters never touch it. */
   resultEdited?: boolean;
+  /** True when the classification changed after a result was stored. */
+  resultStale?: boolean;
+  /** Fields the user wrote by hand; kept through a stale re-derive. */
+  resultManual?: Partial<Result>;
+  /** Which source produced the last stored result ('cloud' = successful AI). */
+  resultSource?: 'cloud' | 'local';
+  /** A short note the user added later (补记) on a saved record. */
+  note?: string;
   treatment: SummaryKind | null;
   actionText: string;
   actionStatus: ActionStatus;
@@ -205,13 +214,15 @@ export function statusFilter(record: LucidRecord, filter: string) {
 }
 
 export function searchableText(record: LucidRecord) {
+  const shown = getResult(record);
   return [
     record.originalText,
     record.rounds.map(r => r.answer).join(' '),
-    record.result.known,
-    record.result.interpretation,
-    record.result.unknown,
-    record.result.feeling,
+    shown.known,
+    shown.interpretation,
+    shown.unknown,
+    shown.feeling,
+    shown.summary || '',
     record.decision?.selected || '',
     record.decision?.options.map(o => o.text).join(' ') || '',
   ].join(' ');
@@ -273,17 +284,59 @@ export function getResult(record: LucidRecord): Result {
   const feelings = fragments.filter(f => f.type === 'feeling').map(f => f.text).join('；');
   const uncertain = fragments.filter(f => f.confirmation === 'uncertain').map(f => f.text).join('；');
   const base: Result = fragments.length ? { known: facts, interpretation: guesses, unknown: uncertain ? `还需要确认：${uncertain}` : '', feeling: feelings } : initialResult(record);
-  const last = [...record.rounds].reverse().find(r => r.answer.trim() || r.skipped);
-  if (last) {
-    if (last.skipped) base.unknown = base.unknown || '目前还不确定。';
-    else if (record.category === 'fact') base.known = last.answer;
-    else if (record.category === 'guess') base.interpretation = last.answer;
-    else base.known = last.answer;
+  // An old clarification answer describes the classification as it was then; it
+  // must not overwrite a correction the user has already made.
+  if (!record.resultStale) {
+    const last = [...record.rounds].reverse().find(r => r.answer.trim() || r.skipped);
+    if (last) {
+      if (last.skipped) base.unknown = base.unknown || '目前还不确定。';
+      else if (record.category === 'fact') base.known = last.answer;
+      else if (record.category === 'guess') base.interpretation = last.answer;
+      else base.known = last.answer;
+    }
   }
   const stored = record.result || emptyResult();
-  return Object.values(stored).some(Boolean) ? { ...base, ...stored } : base;
+  const manual = record.resultManual || {};
+  const manualKeys = Object.keys(manual) as (keyof Result)[];
+  const edited = record.resultEdited === true || manualKeys.length > 0;
+  // The classification changed after this result was written, so the stored
+  // wording may now contradict the user's own correction. Show what the
+  // fragments actually say, keep a meaningful unknown that does not derive
+  // from a fragment type, and never keep a conclusion the user has denied.
+  if (record.resultStale) {
+    const out: Result = {
+      known: base.known,
+      interpretation: base.interpretation,
+      unknown: stored.unknown || base.unknown,
+      feeling: base.feeling,
+      summary: '',
+    };
+    for (const k of manualKeys) (out as any)[k] = (manual as any)[k];
+    return out;
+  }
+  // A user edit (even one that cleared every field) is authoritative: do not
+  // fall back to the fragment-derived text just because all fields are empty.
+  if (Object.values(stored).some(Boolean) || edited) return { ...base, ...stored, ...manual };
+  return base;
 }
 
 export function isBlank(text: string) {
   return !text.replace(/\s/g, '').length;
+}
+
+// Was this record's last result successfully produced by the cloud AI?
+// Uses the persisted source field first, then (for old records made before the
+// field existed) falls back to a stored successful round. Old local-fallback
+// request ids start with "local-" and are not cloud proof.
+export function hasCloudResultSource(record: LucidRecord): boolean {
+  if (record.resultSource === 'cloud') return true;
+  if (record.resultSource === 'local') return false;
+  return (record.rounds || []).some(r => typeof r.requestID === 'string' && r.requestID.trim() !== '' && !r.requestID.startsWith('local-'));
+}
+
+// True for a result that is not an AI cloud result (old local fallback or
+// manual classification): those can be re-run through the same confirm-send
+// flow. A record that already is a 做个选择 result has no such entry point.
+export function isBasicResult(record: LucidRecord): boolean {
+  return !record.decision && !hasCloudResultSource(record);
 }
