@@ -89,3 +89,21 @@ test('source guard: startTogether always goes to the confirm sheet and never fal
   const cloudSrc = readFileSync(new URL('./cloud.ts', import.meta.url), 'utf8');
   assert.ok(cloudSrc.includes('safe.configured === true'));
 });
+
+test('source guard: opening the cloud dialog holds pending ids in state only (no record commit)', () => {
+  const src = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
+  const i = src.indexOf('function openCloudInitial()');
+  const j = src.indexOf('function openCloudFollowup()', i);
+  const k = src.indexOf('function skipCloudFollowup()', j);
+  assert.ok(i > 0 && j > i && k > j);
+  const initial = src.slice(i, j);
+  const followup = src.slice(j, k);
+  assert.equal(initial.includes('commit('), false, 'openCloudInitial must not commit');
+  assert.equal(followup.includes('commit('), false, 'openCloudFollowup must not commit');
+  assert.ok(initial.includes('setCloudRequestID(requestID)'));
+  assert.ok(followup.includes('setCloudRequestID(requestID)'));
+  const i2 = src.indexOf('function isCurrentAttempt(');
+  const seg = src.slice(i2, i2 + 1400);
+  assert.ok(seg.includes('attemptRecordStamp(rec) !== attempt.recordStamp'));
+  assert.ok(seg.includes('cloudDraftStamp(cloudDraftRef.current) !== attempt.draftStamp'));
+});

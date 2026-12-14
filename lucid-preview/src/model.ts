@@ -71,6 +71,8 @@ export interface LucidRecord {
   resultStale?: boolean;
   /** Fields the user wrote by hand; kept through a stale re-derive. */
   resultManual?: Partial<Result>;
+  /** Which source produced the last stored result ('cloud' = successful AI). */
+  resultSource?: 'cloud' | 'local';
   /** A short note the user added later (补记) on a saved record. */
   note?: string;
   treatment: SummaryKind | null;
@@ -320,4 +322,21 @@ export function getResult(record: LucidRecord): Result {
 
 export function isBlank(text: string) {
   return !text.replace(/\s/g, '').length;
+}
+
+// Was this record's last result successfully produced by the cloud AI?
+// Uses the persisted source field first, then (for old records made before the
+// field existed) falls back to a stored successful round. Old local-fallback
+// request ids start with "local-" and are not cloud proof.
+export function hasCloudResultSource(record: LucidRecord): boolean {
+  if (record.resultSource === 'cloud') return true;
+  if (record.resultSource === 'local') return false;
+  return (record.rounds || []).some(r => typeof r.requestID === 'string' && r.requestID.trim() !== '' && !r.requestID.startsWith('local-'));
+}
+
+// True for a result that is not an AI cloud result (old local fallback or
+// manual classification): those can be re-run through the same confirm-send
+// flow. A record that already is a 做个选择 result has no such entry point.
+export function isBasicResult(record: LucidRecord): boolean {
+  return !record.decision && !hasCloudResultSource(record);
 }

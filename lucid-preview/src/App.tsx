@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   createRecord, loadRecords, writeRecords, uid, getDrafts, tagFor, statusFilter, searchableText, getSnippet,
-  makeFragments, clarifyQuestion, hasConcreteEvent, getResult, isBlank, emptyResult,
+  makeFragments, clarifyQuestion, hasConcreteEvent, getResult, isBlank, emptyResult, hasCloudResultSource, isBasicResult,
   type LucidRecord, type Screen, type TypeKey, type SummaryKind, type Step, type SaveState, type Fragment, type ClarificationRound, type ActionStatus,
 } from './model';
 import { localRuleProvider, mismatchWarning, explainFor } from './classification';
+import { attemptRecordStamp, cloudDraftStamp } from './cloud-attempt.mjs';
 import { probeCloudConfig, callCloud, callDecisionOptions, partsToFragments, emptyCloudConfig, primeService, CloudError, type CloudConfig, type CloudResult } from './cloud';
 import { MAX_ORIGINAL_UTF16, utf16Length, mergeDecisionOptions, selectedDecisionText } from './decision-core.mjs';
 import { normalizeField, shouldShowField, NEUTRAL_SUMMARY } from './display-rules.mjs';
@@ -523,7 +524,7 @@ function Summary({ record, onBack, onHome, onAgain, onAction, onUndo, onEditResu
 
 function CloudReview({ record, onBack, onLeave, onEditResult, onContinue, onClarify, onReclassify, onReorganize }: { record: LucidRecord; onBack: () => void; onLeave: () => void; onEditResult: () => void; onContinue: () => void; onClarify: () => void; onReclassify: (id: string, type: TypeKey) => void; onReorganize?: () => void }) {
   const result = getResult(record);
-  const sourceLabel = record.fragments.some(f => f.source === 'cloud') ? '整理结果' : '基础整理';
+  const sourceLabel = hasCloudResultSource(record) ? '整理结果' : '基础整理';
   // Only the current round counts: an older round's follow-up must not hide a
   // new round's question.
   const curRound = (record.rounds || []).find(r => r.id === record.cloudRoundID) || (record.rounds || [])[(record.rounds || []).length - 1];
@@ -543,12 +544,6 @@ function reviewDigest(record: LucidRecord): string {
   const s = (getResult(record).summary || '').trim();
   if (!s) return '';
   return shouldShowField('summary', s, !!record.resultEdited) ? s : '';
-}
-// True for a result that did not come from the AI (old local-rule fallback or
-// manual classification): those can be re-run through the same confirm-send flow.
-function isBasicResult(record: LucidRecord): boolean {
-  const frags = record.fragments || [];
-  return frags.length > 0 && !frags.some(f => f.source === 'cloud');
 }
 function Review({ records, query, setQuery, filter, onSelectFilter, onOpen, onNav, initialScroll }: { records: LucidRecord[]; query: string; setQuery: (v: string) => void; filter: string; onSelectFilter: (v: string) => void; onOpen: (id: string) => void; onNav: (s: Screen) => void; initialScroll?: number }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -693,7 +688,9 @@ export default function App() {
   const activeIdRef = useRef<string | null>(activeId);
   const inputTextRef = useRef(inputText);
   const cloudConfigRef = useRef<CloudConfig>(cloudConfig);
-  const cloudAttemptRef = useRef<{ generation: number; recordId: string; original: string; revision: number; roundId: string; requestID: string; phase: 'initial' | 'followup'; question: string; reply: string; configKey: string; controller: AbortController; cancelled: boolean; timedOut: boolean } | null>(null);
+  const cloudAttemptRef = useRef<{ generation: number; recordId: string; original: string; revision: number; roundId: string; requestID: string; phase: 'initial' | 'followup'; question: string; reply: string; configKey: string; controller: AbortController; cancelled: boolean; timedOut: boolean; recordStamp: string; draftStamp: string } | null>(null);
+  const cloudDraftRef = useRef(cloudDraft);
+  const cloudTokenRef = useRef({ requestID: cloudRequestID, roundId: cloudRoundId });
   const cloudGenerationRef = useRef(0);
   const cloudProbeRef = useRef<{ generation: number; controller: AbortController; promise: Promise<boolean> } | null>(null);
   const cloudProbeGenerationRef = useRef(0);
@@ -717,6 +714,8 @@ export default function App() {
   useEffect(() => { screenRef.current = screen; }, [screen]);
   useEffect(() => { inputTextRef.current = inputText; }, [inputText]);
   useEffect(() => { cloudConfigRef.current = cloudConfig; }, [cloudConfig]);
+  useEffect(() => { cloudDraftRef.current = cloudDraft; }, [cloudDraft]);
+  useEffect(() => { cloudTokenRef.current = { requestID: cloudRequestID, roundId: cloudRoundId }; }, [cloudRequestID, cloudRoundId]);
   useEffect(() => { decisionOptionsRef.current = decisionOptions; }, [decisionOptions]);
   useEffect(() => {
     void checkCloudAvailability();
@@ -807,8 +806,12 @@ export default function App() {
     if (activeIdRef.current !== attempt.recordId || inputTextRef.current !== attempt.original) return false;
     const rec = recordsRef.current.find(r => r.id === attempt.recordId);
     if (!rec || (rec.version || 0) !== attempt.revision) return false;
-    if (rec.cloudRequestID && rec.cloudRequestID !== attempt.requestID) return false;
-    if (rec.cloudRoundID && rec.cloudRoundID !== attempt.roundId) return false;
+    // The record must be exactly the snapshot taken when this request was sent:
+    // pending request/round ids are only written after a valid response, so this
+    // also validates that the token, pending round and record fields did not move.
+    if (attemptRecordStamp(rec) !== attempt.recordStamp) return false;
+    if (cloudTokenRef.current.requestID !== attempt.requestID || cloudTokenRef.current.roundId !== attempt.roundId) return false;
+    if (cloudDraftStamp(cloudDraftRef.current) !== attempt.draftStamp) return false;
     const cfg = cloudConfigRef.current;
     const key = [cfg.endpoint, cfg.service, cfg.model, cfg.backendAddress, cfg.configured].join('|');
     return key === attempt.configKey;
@@ -892,6 +895,7 @@ export default function App() {
         patch.resultStale = false;
         patch.resultEdited = false;
         patch.resultManual = undefined;
+        patch.resultSource = undefined;
       }
       setSaveStatus('saving'); commit(id, patch, { coalesce: true });
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
@@ -939,7 +943,7 @@ export default function App() {
   }
   async function organize() { if (isBlank(inputText)) return; const id = activeId || ensureActive(inputText); setAnalyzing(true); try { const result = await localRuleProvider.classify(inputText); await new Promise(r => window.setTimeout(r, 260)); commit(id, { originalText: inputText, fragments: result.fragments, status: 'organizing', step: 'classify', saveStatus: 'saved' }); setFragments(result.fragments); setActiveFragmentId(result.fragments[0]?.id || ''); setKeyboard(false); go('classify', id); } catch { setToast({ text: '分析没有完成，原文仍然保留，可以重试或手动整理。' }); } finally { setAnalyzing(false); } }
   function chooseType(t: TypeKey) { invalidateCloudAttempt(); setSelectedType(t); if (activeId) commit(activeId, { category: t, categoryConfirmed: true, status: 'organizing', step: 'classify' }); }
-  function continueClassify() { if (!fragments.length) return; const id = activeId || ensureActive(inputText); const rec = recordsRef.current.find(r => r.id === id); const hasCloudResult = Boolean(rec?.cloudRoundID && rec.fragments?.some(f => f.source === 'cloud')); const hasGuess = fragments.some(f => f.type === 'guess' || f.confirmation === 'uncertain'); if (hasCloudResult) { commit(id, { fragments, category: fragments[0]?.type || rec?.category || null, categoryConfirmed: true, status: 'organizing', step: 'cloudReview', saveStatus: 'saved' }); setCloudReviewBack(true); go('cloudReview', id); } else if (hasGuess) { commit(id, { fragments, category: fragments[0]?.type || null, categoryConfirmed: true, status: 'organizing', step: 'clarify', saveStatus: 'saved' }); go('clarify', id); } else { commit(id, { fragments, category: fragments[0]?.type || 'fact', categoryConfirmed: true, status: 'organizing', step: 'settle', treatment: null, actionStatus: 'none', saveStatus: 'saved' }); setCloudReviewBack(false); go('settle', id); } }
+  function continueClassify() { if (!fragments.length) return; const id = activeId || ensureActive(inputText); const rec = recordsRef.current.find(r => r.id === id); const hasCloudResult = Boolean(rec && hasCloudResultSource(rec)); const hasGuess = fragments.some(f => f.type === 'guess' || f.confirmation === 'uncertain'); if (hasCloudResult) { commit(id, { fragments, category: fragments[0]?.type || rec?.category || null, categoryConfirmed: true, status: 'organizing', step: 'cloudReview', saveStatus: 'saved' }); setCloudReviewBack(true); go('cloudReview', id); } else if (hasGuess) { commit(id, { fragments, category: fragments[0]?.type || null, categoryConfirmed: true, status: 'organizing', step: 'clarify', saveStatus: 'saved' }); go('clarify', id); } else { commit(id, { fragments, category: fragments[0]?.type || 'fact', categoryConfirmed: true, status: 'organizing', step: 'settle', treatment: null, actionStatus: 'none', saveStatus: 'saved' }); setCloudReviewBack(false); go('settle', id); } }
   function submitClarify(skip = false) { if (!activeId) return; const rec = recordsRef.current.find(r => r.id === activeId); const q = rec ? clarifyQuestion(rec) : '你主要根据什么这样理解？'; const round = { id: uid('round'), question: q, answer: skip ? '' : clarifyAnswer.trim(), skipped: skip, createdAt: Date.now() }; const rounds = [...(rec?.rounds || []), round]; const impliedBasis: 'clear' | null = !skip && /有明确说明|明确说过|有明确依据/.test(clarifyAnswer) ? 'clear' : null; const guess = (rec?.fragments || []).find(f => f.type === 'guess'); if (impliedBasis) { commit(activeId, { rounds, basis: impliedBasis, basisByFragment: { ...(rec?.basisByFragment || {}), [guess?.id || 'record']: impliedBasis }, status: 'organizing', step: 'settle' }); setClarifyAnswer(''); go('settle', activeId); return; } commit(activeId, { rounds, status: 'organizing', step: 'basis' }); setClarifyAnswer(''); go('basis', activeId); }
   function continueBasis(basis: 'clear' | 'some' | 'unclear') { if (!activeId) return; const rec = recordsRef.current.find(r => r.id === activeId); const guess = (rec?.fragments || []).find(f => f.type === 'guess'); const basisByFragment = { ...(rec?.basisByFragment || {}), [guess?.id || 'record']: basis }; commit(activeId, { basis, basisByFragment, status: 'organizing', step: 'settle' }); go('settle', activeId); }
   function saveLater() { if (!activeId) return; const ok = commit(activeId, { status: 'organizing', step: 'settle' }); if (!ok) { setToast({ text: '没能保存，请再试一次' }); return; } setActiveId(null); activeIdRef.current = null; setInputText(''); inputTextRef.current = ''; enterHome(); setToast({ text: '已保存，之后可以继续' }); }
@@ -1054,14 +1058,17 @@ export default function App() {
       resultStale: hadUserEdits,
       resultEdited: Boolean(rec?.resultEdited),
       resultManual: rec?.resultManual,
+      resultSource: isLocalDemo ? ('local' as const) : ('cloud' as const),
     });
     setCloudResult(response);
     setCloudQuestion(response.result.question || '');
     setCloudReviewBack(true);
     setFragments(mergedFragments);
     setActiveFragmentId(mergedFragments[0]?.id || '');
+    setCloudRequestID(response.requestID); setCloudRoundId(roundId);
     // The reply is now stored in the round history; clear the draft.
     setClarifyAnswer(''); clarifyScopeRef.current = null;
+    setChoice(null); setBasisChoice(null); setActionText(''); setHistory(false);
     go('cloudReview', recordId);
   }
   async function sendCloud() {
@@ -1070,19 +1077,34 @@ export default function App() {
     if (cloudAttemptRef.current || cloudStatus === 'sending') return;
     const recordId = activeIdRef.current; if (!recordId || !cloudConfigRef.current.configured) return;
     const rec = recordsRef.current.find(r => r.id === recordId); if (!rec) return;
-    const snapshot = rec.originalText; const version = rec.version || 0; const phase = cloudDraft.phase; const question = cloudDraft.question; const reply = cloudDraft.reply; const roundId = rec.cloudRoundID || cloudRoundId || uid('round'); const requestId = rec.cloudRequestID || cloudRequestID || makeRequestId(phase === 'initial' ? 'cloud-initial' : 'cloud-followup');
+    const snapshot = rec.originalText; const version = rec.version || 0; const phase = cloudDraft.phase; const question = cloudDraft.question; const reply = cloudDraft.reply;
+    // initial / re-organise starts a new pending round; a follow-up stays in the record's current round.
+    const roundId = phase === 'initial' ? (cloudRoundId || uid('round')) : (rec.cloudRoundID || cloudRoundId || uid('round'));
+    const requestId = cloudRequestID || makeRequestId(phase === 'initial' ? 'cloud-initial' : 'cloud-followup');
     invalidateCloudAttempt();
     const config = cloudConfigRef.current;
     const configKey = [config.endpoint, config.service, config.model, config.backendAddress, config.configured].join('|');
     const controller = new AbortController();
-    const attempt = { generation: ++cloudGenerationRef.current, recordId, original: snapshot, revision: version, roundId, requestID: requestId, phase, question, reply, configKey, controller, cancelled: false, timedOut: false };
+    const attempt = { generation: ++cloudGenerationRef.current, recordId, original: snapshot, revision: version, roundId, requestID: requestId, phase, question, reply, configKey, controller, cancelled: false, timedOut: false, recordStamp: attemptRecordStamp(rec), draftStamp: cloudDraftStamp(cloudDraft) };
     cloudAttemptRef.current = attempt; cloudAbort.current = controller; setCloudStatus('sending'); setCloudError('');
     const timeoutMs = Math.max(250, Number((window as any).__LUCID_CLOUD_TIMEOUT_MS || 30000));
     const timeout = window.setTimeout(() => { attempt.timedOut = true; controller.abort(); }, timeoutMs);
     try {
       const response = await callCloud({ original: snapshot, phase, question, reply, requestID: requestId }, config, controller.signal);
       if (!isCurrentAttempt(attempt)) return;
-      applyCloudResponse(recordId, response, phase, roundId, question, reply);
+      // Re-organising a finished record must not touch it: let a fresh draft take the result.
+      const live = recordsRef.current.find(r => r.id === recordId);
+      let targetId = recordId;
+      if (live && (live.status === 'settled' || live.step === 'summary')) {
+        const copy = createRecord(live.originalText);
+        const next = [...recordsRef.current, copy]; recordsRef.current = next; setRecords(next);
+        setActiveId(copy.id); activeIdRef.current = copy.id;
+        setInputText(copy.originalText); inputTextRef.current = copy.originalText;
+        setSelectedType(null); setFragments([]); setActiveFragmentId('');
+        setSaveStatus(copy.saveStatus || 'saved');
+        targetId = copy.id;
+      }
+      applyCloudResponse(targetId, response, phase, roundId, question, reply);
       setCloudStatus('done'); setSheet(null);
     } catch (error: any) {
       if (!isCurrentAttempt(attempt)) return;
@@ -1100,19 +1122,20 @@ export default function App() {
     if (utf16Length(inputText) > MAX_ORIGINAL_UTF16) { setToast({ text: '内容较长，暂时不能自动整理；仍可保存或手动整理。' }); return; }
     if (!cloudConfigRef.current.configured) { void checkCloudAvailability(); }
     const requestID = makeRequestId('cloud-initial'); const roundID = uid('round');
-    // A new round starts clean: no leftover reply draft or settle choice.
-    setClarifyAnswer(''); clarifyScopeRef.current = null; setChoice(null); setBasisChoice(null); setActionText(''); setHistory(false);
-    setCloudStatus('idle'); setCloudError(''); setCloudConfirmed(false); setCloudDraft({ phase: 'initial', question: '', reply: '' }); setCloudRequestID(requestID); setCloudRoundId(roundID); commit(id, { cloudRequestID: requestID, cloudRoundID: roundID, cloudQuestion: '' }); setSheet('cloud');
+    // Pending round / request ids live only in this dialog session. Nothing is
+    // written to the record until a valid response arrives.
+    setCloudStatus('idle'); setCloudError(''); setCloudConfirmed(false); setCloudDraft({ phase: 'initial', question: '', reply: '' }); setCloudRequestID(requestID); setCloudRoundId(roundID); setSheet('cloud');
   }
   function openCloudFollowup() {
     if (!cloudQuestion || !clarifyAnswer.trim() || !activeId) return;
     const requestID = makeRequestId('cloud-followup');
-    setCloudStatus('idle'); setCloudError(''); setCloudConfirmed(false); setCloudDraft({ phase: 'followup', question: cloudQuestion, reply: clarifyAnswer.trim() }); setCloudRequestID(requestID); commit(activeId, { cloudRequestID: requestID }); setSheet('cloud');
+    // Reuse the record's current round; only the request id is a fresh pending value.
+    setCloudStatus('idle'); setCloudError(''); setCloudConfirmed(false); setCloudDraft({ phase: 'followup', question: cloudQuestion, reply: clarifyAnswer.trim() }); setCloudRequestID(requestID); setSheet('cloud');
   }
   function skipCloudFollowup() {
     if (!activeId) return;
     invalidateCloudAttempt();
-    const rec = recordsRef.current.find(r => r.id === activeId); const roundId = cloudRoundId || rec?.cloudRoundID || '';
+    const rec = recordsRef.current.find(r => r.id === activeId); const roundId = rec?.cloudRoundID || cloudRoundId || '';
     const rounds = (rec?.rounds || []).map(r => r.id === roundId ? { ...r, skipped: true, answered: false, phase: 'followup' as const, requestID: cloudRequestID || r.requestID } : r);
     commit(activeId, { rounds, cloudQuestion: '', step: 'cloudReview' });
     setCloudQuestion(''); setCloudReviewBack(true); go('cloudReview', activeId);
