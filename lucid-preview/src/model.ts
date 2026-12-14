@@ -69,6 +69,8 @@ export interface LucidRecord {
   resultEdited?: boolean;
   /** True when the classification changed after a result was stored. */
   resultStale?: boolean;
+  /** Fields the user wrote by hand; kept through a stale re-derive. */
+  resultManual?: Partial<Result>;
   treatment: SummaryKind | null;
   actionText: string;
   actionStatus: ActionStatus;
@@ -208,13 +210,15 @@ export function statusFilter(record: LucidRecord, filter: string) {
 }
 
 export function searchableText(record: LucidRecord) {
+  const shown = getResult(record);
   return [
     record.originalText,
     record.rounds.map(r => r.answer).join(' '),
-    record.result.known,
-    record.result.interpretation,
-    record.result.unknown,
-    record.result.feeling,
+    shown.known,
+    shown.interpretation,
+    shown.unknown,
+    shown.feeling,
+    shown.summary || '',
     record.decision?.selected || '',
     record.decision?.options.map(o => o.text).join(' ') || '',
   ].join(' ');
@@ -276,20 +280,31 @@ export function getResult(record: LucidRecord): Result {
   const feelings = fragments.filter(f => f.type === 'feeling').map(f => f.text).join('；');
   const uncertain = fragments.filter(f => f.confirmation === 'uncertain').map(f => f.text).join('；');
   const base: Result = fragments.length ? { known: facts, interpretation: guesses, unknown: uncertain ? `还需要确认：${uncertain}` : '', feeling: feelings } : initialResult(record);
-  const last = [...record.rounds].reverse().find(r => r.answer.trim() || r.skipped);
-  if (last) {
-    if (last.skipped) base.unknown = base.unknown || '目前还不确定。';
-    else if (record.category === 'fact') base.known = last.answer;
-    else if (record.category === 'guess') base.interpretation = last.answer;
-    else base.known = last.answer;
+  // An old clarification answer describes the classification as it was then; it
+  // must not overwrite a correction the user has already made.
+  if (!record.resultStale) {
+    const last = [...record.rounds].reverse().find(r => r.answer.trim() || r.skipped);
+    if (last) {
+      if (last.skipped) base.unknown = base.unknown || '目前还不确定。';
+      else if (record.category === 'fact') base.known = last.answer;
+      else if (record.category === 'guess') base.interpretation = last.answer;
+      else base.known = last.answer;
+    }
   }
   const stored = record.result || emptyResult();
   // The classification changed after this result was written, so the stored
   // wording may now contradict the user's own correction. Show what the
-  // fragments actually say and leave the summary empty for the user to write;
-  // never keep a conclusion the user has just denied.
+  // fragments actually say (plus anything the user wrote by hand) and leave the
+  // model summary empty; never keep a conclusion the user has just denied.
   if (record.resultStale) {
-    return { known: base.known, interpretation: base.interpretation, unknown: base.unknown, feeling: base.feeling, summary: '' };
+    const manual = record.resultManual || {};
+    return {
+      known: manual.known ?? base.known,
+      interpretation: manual.interpretation ?? base.interpretation,
+      unknown: manual.unknown ?? base.unknown,
+      feeling: manual.feeling ?? base.feeling,
+      summary: manual.summary ?? '',
+    };
   }
   return Object.values(stored).some(Boolean) ? { ...base, ...stored } : base;
 }

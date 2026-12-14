@@ -521,10 +521,16 @@ function Summary({ record, onBack, onHome, onAgain, onAction, onUndo, onEditResu
   return <div className="screen"><StatusBar /><Header title="本次小结" onBack={onBack} /><div className="scroll-area summary"><div className="summary-status"><span className={'mini-tag ' + (status === 'done' ? 'success' : status === 'cancelled' ? 'muted' : '')}>{status === 'done' ? '行动已完成' : status === 'cancelled' ? '行动已取消' : record.status === 'settled' ? '已收束' : '整理中'}</span><span>{new Date(record.updatedAt).toLocaleDateString('zh-CN')}</span></div><h2 className="summary-title">{title}</h2><ResultCards result={result} onEditResult={onEditResult} edited={!!record.resultEdited} stale={!!record.resultStale} saved />{record.decision && <div className="action-card decision-summary-card"><div className="action-card-head"><span>我的选择</span><span className="action-state">{safeDecisionSourceLabel(record.decision.sourceLabel)}</span></div><p>{record.decision.selected}</p><small>{record.decision.options.length} 个候选 · 仅记录倾向，未创建待办</small></div>}{kind === 'action' && <div className={'action-card ' + status}><div className="action-card-head"><span>下一步</span><span className="action-state">{status === 'done' ? '已完成' : status === 'cancelled' ? '已取消' : '待行动'}</span></div><p>{record.actionText || '待补充行动'}</p>{status === 'pending' && <button className="action-do" onClick={onAction}>处理行动 <Icon name="right" size={15} /></button>}{status !== 'pending' && <button className="undo-inline" onClick={onUndo}><Icon name="rotate" size={14} />撤销/重新开启</button>}</div>}{kind === 'late' && record.actionText && <div className="action-card"><div className="action-card-head"><span>待确认信息</span></div><p>{record.actionText}</p></div>}<button className="history-row" onClick={() => setHistory(!history)}><span><Icon name="file" size={18} />原文与澄清</span><Icon name={history ? 'down' : 'right'} size={17} /></button>{history && <div className="history-panel source-panel"><p>原文：{record.originalText}</p>{record.rounds.map((r, i) => <div className="round-item" key={i}><small>之前</small><p>{r.question}</p><p>{r.skipped ? '先跳过' : r.answer}</p></div>)}<small>原文与澄清</small></div>}<div className="bottom-area"><Primary onClick={onHome}>完成</Primary><button className="text-button" onClick={onAgain}>再次澄清</button></div></div></div>;
 }
 
-function CloudReview({ record, onBack, onEditResult, onContinue }: { record: LucidRecord; onBack: () => void; onEditResult: () => void; onContinue: () => void }) {
+function CloudReview({ record, onBack, onEditResult, onContinue, onClarify, onReclassify }: { record: LucidRecord; onBack: () => void; onEditResult: () => void; onContinue: () => void; onClarify: () => void; onReclassify: (id: string, type: TypeKey) => void }) {
   const result = getResult(record);
   const sourceLabel = record.fragments.some(f => f.source === 'cloud') ? '整理结果' : '基础整理';
-  return <div className="screen"><StatusBar /><Header title="确认这次整理" onBack={onBack} /><div className="scroll-area summary"><div className="summary-status"><span className="mini-tag success">{sourceLabel}</span></div><ResultCards result={result} onEditResult={onEditResult} edited={!!record.resultEdited} stale={!!record.resultStale} saved={false} /><div className="bottom-area"><Primary onClick={onContinue}>确认并收尾</Primary><button className="text-button" onClick={onBack}>返回分一分</button></div></div></div>;
+  const followupAsked = (record.rounds || []).some(r => (r.phase || 'initial') === 'followup');
+  const hasQuestion = Boolean(record.cloudQuestion) && !followupAsked;
+  const originalFragments = (record.fragments || []).filter(f => f.origin !== 'reply');
+  return <div className="screen"><StatusBar /><Header title="确认这次整理" onBack={onBack} /><div className="scroll-area summary"><div className="summary-status"><span className="mini-tag success">{sourceLabel}</span></div><ResultCards result={result} onEditResult={onEditResult} edited={!!record.resultEdited} stale={!!record.resultStale} saved={false} />
+    {hasQuestion && <div className="optional-question"><p>还有一个小问题，可以补充一句。不回答也可以直接继续。</p><button type="button" className="text-button" onClick={onClarify}>补充一句（可选）</button></div>}
+    {originalFragments.length > 0 && <details className="quick-classify"><summary className="text-button">逐句改一改分类</summary><div className="quick-classify-list">{originalFragments.map(f => <div key={f.id} className="quick-row"><p>{f.text}</p><div className="type-chips" role="group" aria-label="改分类">{(Object.keys(typeMeta) as TypeKey[]).map(t => <button key={t} type="button" className={'type-chip ' + (f.type === t ? 'selected' : '')} onClick={() => onReclassify(f.id, t)}>{typeMeta[t].label}</button>)}</div></div>)}</div></details>}
+    <div className="bottom-area"><Primary onClick={onContinue}>确认并收尾</Primary><button className="text-button" onClick={onBack}>查看原话批注</button></div></div></div>;
 }
 
 const REVIEW_FILTERS = ['全部', '待行动', '晚点再看', '已放下'];
@@ -594,10 +600,11 @@ function FragmentsSheet({ fragments, setFragments, onClose, onConfirm }: { fragm
 
 function ActionSheet({ record, onClose, onDone, onCancel }: { record: LucidRecord; onClose: () => void; onDone: () => void; onCancel: () => void }) { return <><div className="sheet-heading"><h3>处理行动</h3><button className="icon-button tiny" onClick={onClose}><Icon name="x" size={18} /></button></div><div className="action-sheet-card"><span className="mini-tag">待行动</span><p>{record.actionText || '待补充行动'}</p><small>来自本次整理 · 行动</small></div><div className="action-sheet-buttons"><Primary onClick={onDone}><Icon name="check" size={18} />标记已完成</Primary><button className="secondary-button" onClick={onCancel}><Icon name="ban" size={18} />取消这次行动</button></div></>; }
 function Appearance({ mode, setMode, onClose }: { mode: ThemeMode; setMode: (m: ThemeMode) => void; onClose: () => void }) { const opts = [{ key: 'system' as ThemeMode, icon: 'monitor' as IconName, title: '跟随系统', desc: '按设备外观自动切换' }, { key: 'light' as ThemeMode, icon: 'sun' as IconName, title: '浅色', desc: '暖白纸面与松绿' }, { key: 'dark' as ThemeMode, icon: 'moon' as IconName, title: '深色', desc: '弱光环境下更柔和' }]; return <><div className="sheet-heading"><h3>外观</h3><button className="icon-button tiny" onClick={onClose}><Icon name="x" size={18} /></button></div><p className="muted-note">切换只改变外观，不丢失当前编辑与位置。</p><div className="appearance-list">{opts.map(o => <button key={o.key} className={'appearance-row ' + (mode === o.key ? 'selected' : '')} onClick={() => setMode(o.key)}><span className="appearance-icon"><Icon name={o.icon} size={20} /></span><span><strong>{o.title}</strong><small>{o.desc}</small></span><span className="radio-dot">{mode === o.key && <Icon name="check" size={13} stroke="#fff" />}</span></button>)}</div></>; }
-function ResultEditor({ record, onClose, onSave }: { record: LucidRecord; onClose: () => void; onSave: (result: { known: string; interpretation: string; unknown: string; feeling: string }) => void }) {
+function ResultEditor({ record, onClose, onSave }: { record: LucidRecord; onClose: () => void; onSave: (result: { known: string; interpretation: string; unknown: string; feeling: string; summary?: string }) => boolean }) {
   const [value, setValue] = useState(getResult(record));
+  const [err, setErr] = useState('');
   const fields: { key: keyof typeof value; label: string }[] = [{ key: 'known', label: '目前知道的' }, { key: 'interpretation', label: '我的解释' }, { key: 'unknown', label: '还不确定的' }, { key: 'feeling', label: '我的感受' }, { key: 'summary', label: '小结' }];
-  return <><div className="sheet-heading"><h3>编辑本次结果</h3><button className="icon-button tiny" onClick={onClose}><Icon name="x" size={18} /></button></div><p className="muted-note">只会更新这次结果，不改动原文和历史记录。</p><div className="result-editor">{fields.map(f => <label key={f.key}><span>{f.label}</span><textarea value={value[f.key]} onChange={e => setValue(v => ({ ...v, [f.key]: e.target.value }))} placeholder="留空则不展示" /></label>)}</div><Primary onClick={() => onSave(value)}>保存结果</Primary></>;
+  return <><div className="sheet-heading"><h3>编辑本次结果</h3><button className="icon-button tiny" onClick={onClose}><Icon name="x" size={18} /></button></div><p className="muted-note">只会更新这次结果，不改动原文和历史记录。</p><div className="result-editor">{fields.map(f => <label key={f.key}><span>{f.label}</span><textarea value={value[f.key] || ''} onChange={e => setValue(v => ({ ...v, [f.key]: e.target.value }))} placeholder="留空则不展示" /></label>)}</div>{err && <p className="cloud-error" role="alert">{err}</p>}<Primary onClick={() => { const ok = onSave(value); if (!ok) setErr('没能保存，请再试一次。你写的还在这个编辑框里。'); }}>保存结果</Primary></>;
 }
 
  function Purchase({ state, onClose, onRetry, onDone }: { state: 'pending' | 'success' | 'failed'; onClose: () => void; onRetry: () => void; onDone: () => void }) {
@@ -840,6 +847,9 @@ export default function App() {
         patch.actionStatus = 'none';
         patch.basis = null;
         patch.basisByFragment = {};
+        patch.resultStale = false;
+        patch.resultEdited = false;
+        patch.resultManual = undefined;
       }
       setSaveStatus('saving'); commit(id, patch, { coalesce: true });
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
@@ -853,11 +863,19 @@ export default function App() {
     if (!activeIdRef.current) return;
     const rec = recordsRef.current.find(r => r.id === activeIdRef.current);
     const hasResult = !!rec && Object.values(rec.result || {}).some(Boolean);
-    const changed = !!rec && JSON.stringify((rec.fragments || []).map(f => [f.id, f.type, f.text, f.confirmation])) !== JSON.stringify(next.map(f => [f.id, f.type, f.text, f.confirmation]));
-    // A stored result written for the old classification may now contradict the
-    // user's correction; mark it stale instead of silently keeping it.
-    const stale = hasResult && changed && !rec?.resultEdited;
+    // Only a change to what a fragment *is* (its type or its text) makes a
+    // stored result stale. Confirming the same type, or marking something
+    // uncertain, must not throw away the model summary.
+    const changed = !!rec && JSON.stringify((rec.fragments || []).map(f => [f.id, f.type, f.text])) !== JSON.stringify(next.map(f => [f.id, f.type, f.text]));
+    const stale = hasResult && changed;
     commit(activeIdRef.current, { fragments: next, category: next[0]?.type || rec?.category || null, categoryConfirmed: true, status: 'organizing', step: 'classify', ...(stale ? { resultStale: true } : {}) });
+  }
+  // Reclassify one fragment from the first-result screen without leaving it.
+  function reclassifyFragment(id: string, type: TypeKey) {
+    const next = fragments.map(f => f.id === id
+      ? (f.type === type ? { ...f, confirmation: 'confirmed' as const, confirmed: true } : { ...f, type, source: 'manual' as const, confirmed: true, confirmation: 'confirmed' as const })
+      : f);
+    updateFragments(next);
   }
   function openNew(kind: 'text' | 'voice') { const current = activeId ? recordsRef.current.find(r => r.id === activeId) : null; if (current && current.status !== 'settled' && inputText.trim()) commit(activeId, { originalText: inputText, status: 'draft', step: 'input', saveStatus: 'saved' }); setActiveId(null); activeIdRef.current = null; setInputText(''); inputTextRef.current = ''; setSelectedType(null); setClarifyAnswer(''); setChoice(null); setActionText(''); setSaveStatus('saved'); setCloudQuestion(''); setCloudRoundId(''); setCloudRequestID(''); setCloudResult(null); setCloudReviewBack(false); go('input', null); if (kind === 'voice') window.setTimeout(startVoice, 260); }
   function saveDraftHome() {
@@ -877,12 +895,12 @@ export default function App() {
   }
   async function organize() { if (isBlank(inputText)) return; const id = activeId || ensureActive(inputText); setAnalyzing(true); try { const result = await localRuleProvider.classify(inputText); await new Promise(r => window.setTimeout(r, 260)); commit(id, { originalText: inputText, fragments: result.fragments, status: 'organizing', step: 'classify', saveStatus: 'saved' }); setFragments(result.fragments); setActiveFragmentId(result.fragments[0]?.id || ''); setKeyboard(false); go('classify', id); } catch { setToast({ text: '分析没有完成，原文仍然保留，可以重试或手动整理。' }); } finally { setAnalyzing(false); } }
   function chooseType(t: TypeKey) { invalidateCloudAttempt(); setSelectedType(t); if (activeId) commit(activeId, { category: t, categoryConfirmed: true, status: 'organizing', step: 'classify' }); }
-  function continueClassify() { if (!fragments.length) return; const id = activeId || ensureActive(inputText); const rec = recordsRef.current.find(r => r.id === id); const hasCloudResult = Boolean(rec?.cloudRoundID && !rec.cloudQuestion && rec.fragments?.some(f => f.source === 'cloud')); const hasGuess = fragments.some(f => f.type === 'guess' || f.confirmation === 'uncertain'); const confirmed = fragments.map(f => ({ ...f, confirmed: true, confirmation: 'confirmed' as const })); if (hasCloudResult) { commit(id, { fragments: confirmed, category: confirmed[0]?.type || rec?.category || null, categoryConfirmed: true, status: 'organizing', step: 'cloudReview', saveStatus: 'saved' }); setCloudReviewBack(true); go('cloudReview', id); } else if (hasGuess) { commit(id, { fragments: confirmed, category: confirmed[0]?.type || null, categoryConfirmed: true, status: 'organizing', step: 'clarify', saveStatus: 'saved' }); go('clarify', id); } else { commit(id, { fragments: confirmed, category: confirmed[0]?.type || 'fact', categoryConfirmed: true, status: 'organizing', step: 'settle', treatment: null, actionStatus: 'none', saveStatus: 'saved' }); setCloudReviewBack(false); go('settle', id); } }
+  function continueClassify() { if (!fragments.length) return; const id = activeId || ensureActive(inputText); const rec = recordsRef.current.find(r => r.id === id); const hasCloudResult = Boolean(rec?.cloudRoundID && rec.fragments?.some(f => f.source === 'cloud')); const hasGuess = fragments.some(f => f.type === 'guess' || f.confirmation === 'uncertain'); if (hasCloudResult) { commit(id, { fragments, category: fragments[0]?.type || rec?.category || null, categoryConfirmed: true, status: 'organizing', step: 'cloudReview', saveStatus: 'saved' }); setCloudReviewBack(true); go('cloudReview', id); } else if (hasGuess) { commit(id, { fragments, category: fragments[0]?.type || null, categoryConfirmed: true, status: 'organizing', step: 'clarify', saveStatus: 'saved' }); go('clarify', id); } else { commit(id, { fragments, category: fragments[0]?.type || 'fact', categoryConfirmed: true, status: 'organizing', step: 'settle', treatment: null, actionStatus: 'none', saveStatus: 'saved' }); setCloudReviewBack(false); go('settle', id); } }
   function submitClarify(skip = false) { if (!activeId) return; const rec = recordsRef.current.find(r => r.id === activeId); const q = rec ? clarifyQuestion(rec) : '你主要根据什么这样理解？'; const round = { id: uid('round'), question: q, answer: skip ? '' : clarifyAnswer.trim(), skipped: skip, createdAt: Date.now() }; const rounds = [...(rec?.rounds || []), round]; const impliedBasis: 'clear' | null = !skip && /有明确说明|明确说过|有明确依据/.test(clarifyAnswer) ? 'clear' : null; const guess = (rec?.fragments || []).find(f => f.type === 'guess'); if (impliedBasis) { commit(activeId, { rounds, basis: impliedBasis, basisByFragment: { ...(rec?.basisByFragment || {}), [guess?.id || 'record']: impliedBasis }, status: 'organizing', step: 'settle' }); setClarifyAnswer(''); go('settle', activeId); return; } commit(activeId, { rounds, status: 'organizing', step: 'basis' }); setClarifyAnswer(''); go('basis', activeId); }
   function continueBasis(basis: 'clear' | 'some' | 'unclear') { if (!activeId) return; const rec = recordsRef.current.find(r => r.id === activeId); const guess = (rec?.fragments || []).find(f => f.type === 'guess'); const basisByFragment = { ...(rec?.basisByFragment || {}), [guess?.id || 'record']: basis }; commit(activeId, { basis, basisByFragment, status: 'organizing', step: 'settle' }); go('settle', activeId); }
-  function saveLater() { if (!activeId) return; commit(activeId, { status: 'organizing', step: 'settle' }); setActiveId(null); activeIdRef.current = null; setInputText(''); inputTextRef.current = ''; setToast({ text: '已保存，之后可以继续' }); enterHome(); }
-  function continueSettle() { if (!choice || !activeId) return; if (choice === 'action' && !actionText.trim()) return; commit(activeId, { treatment: choice, actionText, actionStatus: choice === 'action' ? 'pending' : 'none', status: 'settled', step: 'summary' }); go('summary', activeId); }
-  function finishRecord() { if (activeId) commit(activeId, { status: 'settled', step: 'summary' }); setActiveId(null); activeIdRef.current = null; setInputText(''); inputTextRef.current = ''; setCloudReviewBack(false); fromReviewRef.current = false; setFromReview(false); setToast({ text: '本次整理已收束' }); enterHome(); }
+  function saveLater() { if (!activeId) return; const ok = commit(activeId, { status: 'organizing', step: 'settle' }); if (!ok) { setToast({ text: '没能保存，请再试一次' }); return; } setActiveId(null); activeIdRef.current = null; setInputText(''); inputTextRef.current = ''; setToast({ text: '已保存，之后可以继续' }); enterHome(); }
+  function continueSettle() { if (!choice || !activeId) return; if (choice === 'action' && !actionText.trim()) return; const ok = commit(activeId, { treatment: choice, actionText, actionStatus: choice === 'action' ? 'pending' : 'none', status: 'settled', step: 'summary' }); if (!ok) { setToast({ text: '没能保存，请再试一次' }); return; } go('summary', activeId); }
+  function finishRecord() { if (activeId) { const ok = commit(activeId, { status: 'settled', step: 'summary' }); if (!ok) { setToast({ text: '没能保存，请再试一次' }); return; } } setActiveId(null); activeIdRef.current = null; setInputText(''); inputTextRef.current = ''; setCloudReviewBack(false); fromReviewRef.current = false; setFromReview(false); setToast({ text: '本次整理已收束' }); enterHome(); }
   function updateAction(status: 'pending' | 'done' | 'cancelled') { if (activeId) commit(activeId, { actionStatus: status }); }
   function openFromReview(id: string) { const scroller = document.querySelector<HTMLElement>('.scroll-area.review'); setReviewScroll(scroller?.scrollTop || 0); const rec = recordsRef.current.find(r => r.id === id); if (rec) { fromReviewRef.current = true; setFromReview(true); loadRecord(rec, false); const next = rec.status === 'settled' || rec.step === 'summary' ? 'summary' : rec.step; pushScreen(next, rec.id); } }
   function againClarify() { setBasisChoice(null); setCloudQuestion(''); setCloudRoundId(''); setCloudRequestID(''); setCloudResult(null); setCloudReviewBack(false); setChoice(null); if (activeId) commit(activeId, { status: 'organizing', step: 'classify', basis: null, cloudQuestion: '', cloudRoundID: '', cloudRequestID: '', treatment: null, actionStatus: 'none' }); setClarifyAnswer(''); setHistory(false); go('classify', activeId); }
@@ -914,11 +932,20 @@ export default function App() {
     const original = recordsRef.current.find(r => r.id === recordId)?.originalText || inputTextRef.current;
     const rawCloudFragments = partsToFragments(response, original, reply);
     const isLocalDemo = response.provider === 'Local Demo';
-    const cloudFragments = rawCloudFragments.map((f, index) => ({ ...f, id: `cloud-${roundId}-${index}`, source: isLocalDemo ? 'local' as const : 'cloud' as const }));
     const rec = recordsRef.current.find(r => r.id === recordId);
     const manualPrior = (rec?.fragments || []).filter(f => f.source === 'manual' || f.confirmation === 'confirmed');
-    const cloudKeys = new Set(cloudFragments.map(f => `${f.origin || 'original'}\u0000${f.text}`));
-    const manualExtras = manualPrior.filter(f => !cloudKeys.has(`${f.origin || 'original'}\u0000${f.text}`)).slice(0, Math.max(0, 6 - cloudFragments.length));
+    const keyOf = (f: Fragment) => `${f.origin || 'original'}\u0000${f.text}`;
+    const priorManualByKey = new Map(manualPrior.map(f => [keyOf(f), f]));
+    // A classification the user already corrected must not be silently overwritten
+    // by a later response for the same text.
+    const cloudFragments = rawCloudFragments.map((f, index) => {
+      const base = { ...f, id: `cloud-${roundId}-${index}`, source: isLocalDemo ? 'local' as const : 'cloud' as const };
+      const prior = priorManualByKey.get(keyOf(f));
+      if (prior && prior.type !== f.type) return { ...base, type: prior.type, source: 'manual' as const, confirmation: 'confirmed' as const, confirmed: true };
+      return base;
+    });
+    const cloudKeys = new Set(cloudFragments.map(f => keyOf(f)));
+    const manualExtras = manualPrior.filter(f => !cloudKeys.has(keyOf(f))).slice(0, Math.max(0, 6 - cloudFragments.length));
     const mergedFragments = [...cloudFragments, ...manualExtras];
     const feelings = mergedFragments.filter(f => f.type === 'feeling').map(f => f.text).join('；');
     const existing = rec?.rounds?.find(r => r.id === roundId);
@@ -936,7 +963,9 @@ export default function App() {
       sourceOriginal: existing?.sourceOriginal || original,
     };
     const rounds = existing ? (rec?.rounds || []).map(r => r.id === roundId ? { ...r, ...nextRound } : r) : [...(rec?.rounds || []), nextRound];
-    const step: Step = response.result.question ? 'clarify' : 'cloudReview';
+    // The first result is shown immediately. A follow-up question is offered as
+    // an optional extra on the result screen, never a gate in front of it.
+    const step: Step = 'cloudReview';
     commit(recordId, {
       fragments: mergedFragments,
       result: { known: response.result.known, interpretation: response.result.interpretation, unknown: response.result.unknown, feeling: feelings, summary: response.result.summary },
@@ -947,18 +976,16 @@ export default function App() {
       rounds,
       step,
       status: 'organizing',
+      resultStale: false,
+      resultEdited: false,
+      resultManual: undefined,
     });
     setCloudResult(response);
     setCloudQuestion(response.result.question || '');
-    setCloudReviewBack(!response.result.question);
+    setCloudReviewBack(true);
     setFragments(mergedFragments);
     setActiveFragmentId(mergedFragments[0]?.id || '');
-    if (response.result.question) {
-      setToast({ text: '还需要你补充一句，请看一下这个问题' });
-      go('clarify', recordId);
-    } else {
-      go('cloudReview', recordId);
-    }
+    go('cloudReview', recordId);
   }
   async function sendCloud() {
     // One click = one request. A second click while a request is in flight is
@@ -1113,10 +1140,10 @@ export default function App() {
       {screen === 'input' && <InputScreen text={inputText} setText={setText} status={saveStatus} onBack={saveExit} onSave={saveExit} onOrganize={organize} onTogether={startTogether} onDecision={startDecision} onMic={startVoice} keyboard={DEMO_MODE && keyboard} setKeyboard={setKeyboard} onRetry={retrySave} />}
       {screen === 'decision' && <DecisionScreen original={decisionOriginal || inputText} options={decisionOptions} selectedId={decisionSelectedId} setSelectedId={setDecisionSelectedId} setOptions={updateDecisionOptions} loading={decisionLoading} error={decisionError} sourceLabel={decisionSourceLabel} onBack={() => go('input', activeId)} onGenerate={generateDecision} onSave={saveDecision} cloudConfigured={cloudConfig.configured} lengthError={utf16Length(decisionOriginal || inputText) > MAX_ORIGINAL_UTF16 ? '内容较长，暂时不能生成候选；仍可手动填写和保存。' : ''} />}
       {screen === 'classify' && <AnnotateScreen text={inputText} replyText={activeRecord?.rounds?.[activeRecord.rounds.length - 1]?.answer || ''} fragments={fragments} setFragments={updateFragments} onBack={() => go('input', activeId)} onContinue={continueClassify} onExamples={() => setSheet('examples')} onCloud={openCloudInitial} />}
-      {screen === 'clarify' && <Clarify question={cloudQuestion || question} answer={clarifyAnswer} setAnswer={v => { setClarifyAnswer(v); if (activeId) commit(activeId, { step: 'clarify' }); }} rounds={activeRecord?.rounds || []} history={history} setHistory={setHistory} onBack={() => go('classify', activeId)} onSubmit={() => cloudQuestion ? openCloudFollowup() : submitClarify(false)} onSkip={() => cloudQuestion ? skipCloudFollowup() : submitClarify(true)} />}
+      {screen === 'clarify' && <Clarify question={cloudQuestion || question} answer={clarifyAnswer} setAnswer={v => { setClarifyAnswer(v); if (activeId) commit(activeId, { step: 'clarify' }); }} rounds={activeRecord?.rounds || []} history={history} setHistory={setHistory} onBack={() => go(cloudQuestion ? 'cloudReview' : 'classify', activeId)} onSubmit={() => cloudQuestion ? openCloudFollowup() : submitClarify(false)} onSkip={() => cloudQuestion ? skipCloudFollowup() : submitClarify(true)} />}
       {screen === 'basis' && <BasisScreen state={basisChoice} guessText={fragments.find(f => f.type === 'guess')?.text} setState={v => { setBasisChoice(v); if (activeRecord) commit(activeRecord.id, { basis: v }); }} onBack={() => go('clarify', activeId)} onContinue={() => continueBasis(basisChoice || 'unclear')} />}
       {screen === 'settle' && <Settle choice={choice} setChoice={v => { setChoice(v); if (v === 'action' && !actionText && activeRecord?.suggestedAction) setActionText(activeRecord.suggestedAction); if (activeId) commit(activeId, { treatment: v, step: 'settle' }); }} actionText={actionText} setActionText={setActionText} onBack={() => go(cloudReviewBack ? 'cloudReview' : activeRecord?.basis ? 'basis' : 'clarify', activeId)} onContinue={continueSettle} onSaveLater={saveLater} originalText={activeRecord?.originalText || inputText} basis={basisChoice} />}
-      {screen === 'cloudReview' && activeRecord && <CloudReview record={activeRecord} onBack={() => go('classify', activeId)} onEditResult={() => setSheet('result')} onContinue={() => { setCloudReviewBack(true); go('settle', activeId); }} />}
+      {screen === 'cloudReview' && activeRecord && <CloudReview record={activeRecord} onBack={() => go('classify', activeId)} onEditResult={() => setSheet('result')} onContinue={() => { setCloudReviewBack(true); go('settle', activeId); }} onClarify={() => { setClarifyAnswer(''); go('clarify', activeId); }} onReclassify={reclassifyFragment} />}
       {screen === 'summary' && activeRecord && <Summary record={activeRecord} onBack={backFromSummary} onHome={finishRecord} onAgain={againClarify} onAction={() => setSheet('action')} onUndo={() => updateAction('pending')} onEditResult={() => setSheet('result')} />}
       {screen === 'summary' && !activeRecord && <div className="screen"><StatusBar /><Header title="记录不存在" onBack={() => go('review', null)} /><div className="empty-state" style={{ flex: 1 }}><span className="empty-icon"><Icon name="file" size={25} /></span><h3>找不到这条记录</h3><p>它可能已删除，或链接已经失效。</p><Primary onClick={() => go('review', null)}>回到回看</Primary></div></div>}
       {screen === 'review' && <Review records={records} query={query} setQuery={setQuery} filter={filter} onSelectFilter={setFilter} onOpen={openFromReview} onNav={s => { if (s === 'home') enterHome(); if (s === 'account') { if (leaveComposer()) go('account', null); } }} initialScroll={reviewScroll} />}
@@ -1129,7 +1156,14 @@ export default function App() {
       <Sheet open={sheet === 'fragments'} onClose={closeSheet} label="分句结果"><FragmentsSheet fragments={fragments} setFragments={setFragments} onClose={closeSheet} onConfirm={() => { if (activeId) commit(activeId, { fragments }); setSheet(null); }} /></Sheet>
       <Sheet open={sheet === 'appearance'} onClose={closeSheet} label="外观"><Appearance mode={themeMode} setMode={setThemeMode} onClose={closeSheet} /></Sheet>
       <Sheet open={sheet === 'action'} onClose={closeSheet} label="收尾">{activeRecord && <ActionSheet record={activeRecord} onClose={closeSheet} onDone={() => { updateAction('done'); setSheet(null); setToast({ text: '行动已完成', undo: true }); }} onCancel={() => { updateAction('cancelled'); setSheet(null); setToast({ text: '行动已取消', undo: true }); }} />}</Sheet>
-      <Sheet open={sheet === 'result'} onClose={closeSheet} label="编辑结果">{activeRecord && <ResultEditor record={activeRecord} onClose={closeSheet} onSave={result => { commit(activeRecord.id, { result, resultVersion: activeRecord.resultVersion + 1, resultEdited: true, resultStale: false }); setSheet(null); setToast({ text: '结果已保存' }); }} />}</Sheet>
+      <Sheet open={sheet === 'result'} onClose={closeSheet} label="编辑结果">{activeRecord && <ResultEditor record={activeRecord} onClose={closeSheet} onSave={result => {
+        const prev = activeRecord.result || emptyResult();
+        const manual: Record<string, string> = { ...((activeRecord.resultManual || {}) as Record<string, string>) };
+        (['known', 'interpretation', 'unknown', 'feeling', 'summary'] as const).forEach(k => { if ((result as any)[k] !== (prev as any)[k]) manual[k] = String((result as any)[k] ?? ''); });
+        const ok = commit(activeRecord.id, { result: { ...prev, ...result }, resultVersion: activeRecord.resultVersion + 1, resultEdited: true, resultStale: false, resultManual: manual });
+        if (!ok) return false;
+        setSheet(null); setToast({ text: '结果已保存' }); return true;
+      }} />}</Sheet>
       <Sheet open={sheet === 'purchase'} onClose={closeSheet} label="订阅"><Purchase state={pay} onClose={closeSheet} onRetry={() => { setPay('pending'); window.setTimeout(() => setPay('success'), 1100); }} onDone={() => { closeSheet(); go('account', null); }} /></Sheet>
       {analyzing && <div className="loading-overlay"><span className="spinner large" /><p>正在整理…</p></div>}
     </div></div>

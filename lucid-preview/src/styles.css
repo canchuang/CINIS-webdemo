@@ -779,3 +779,13 @@ p, h1, h2, h3, .draft-card p, .record-card p, .sentence-card p, .summary-desc, .
   .app-viewport:not(.demo) .annotate-screen .app-header { max-width: 1180px; padding-left: 32px; padding-right: 32px; }
   .app-viewport:not(.demo) .annotate-screen .bottom-area { max-width: 1180px; }
 }
+
+/* Optional follow-up entry and quick re-classify on the first result screen */
+.optional-question { border: 1px dashed var(--line); border-radius: 12px; padding: 10px 14px; margin: 12px 0 4px; background: var(--card); }
+.optional-question p { margin: 0 0 2px; font-size: 13px; color: var(--muted); line-height: 1.6; }
+.quick-classify { margin: 12px 0 4px; }
+.quick-classify > summary { list-style: none; cursor: pointer; }
+.quick-classify > summary::-webkit-details-marker { display: none; }
+.quick-classify-list { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.quick-row { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--card); }
+.quick-row p { margin: 0 0 6px; font-size: 15px; line-height: 1.6; }
