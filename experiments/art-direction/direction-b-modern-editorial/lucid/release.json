@@ -1,6 +1,5 @@
 {
-  "release": "20261214-lucid-ai-review-1",
+  "release": "20261222-lucid-public-stories-1",
   "project": "LUCID",
-  "updatedAt": "2026-12-14",
-  "note": "public release marker only; no credentials or environment values"
+  "updatedAt": "2026-12-22"
 }
